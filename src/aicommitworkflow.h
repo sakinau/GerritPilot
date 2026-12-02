@@ -16,10 +16,13 @@ public:
     void reset();
     bool handleResult(const GitCommandResult &result);
 private:
+    void readStagedFile(const GitCommand &context);
     CommitMessageAiService &m_commitAi;
     quint64 m_aiRequest = 0;
     QString m_aiExistingMessage, m_aiCommitType, m_aiIssueId, m_aiSecondaryIssueId;
     bool m_aiManualCompiled = false;
     QString m_aiCompileNote, m_aiPurpose;
-    QStringList m_aiChangedFiles, m_aiUntrackedFiles;
+    QStringList m_aiChangedFiles, m_aiUntrackedFiles, m_partialStagedFiles;
+    QString m_stagedDiff;
+    qsizetype m_stagedFileIndex = 0;
 };

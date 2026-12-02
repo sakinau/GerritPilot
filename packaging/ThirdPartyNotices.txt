@@ -1,0 +1,21 @@
+GerritPilot Linux distribution — Third-party notices
+
+GerritPilot's MIT license is in LICENSE in this directory.
+
+The distribution uses dynamically linked Qt 6.8.3 libraries and Qt plugins
+from Qt Base, Qt Declarative and Qt SVG, including Qt Quick Controls Basic.
+Copyright The Qt Company Ltd. and other Qt contributors.
+Qt runtime libraries are distributed under LGPL-3.0 where available.
+See LGPL-3.0.txt and GPL-3.0.txt in this directory.
+
+Corresponding Qt source, source build instructions and upstream LICENSES:
+https://download.qt.io/archive/qt/6.8/6.8.3/submodules/
+https://doc.qt.io/qt-6/build-sources.html
+
+The Qt SDK SPDX manifests installed under qt-sbom/ record the Qt components,
+copyrights, license expressions and license text included by the Qt SDK.
+The manifests describe the upstream build and may list components that are
+not redistributed by GerritPilot.
+
+Meegle CLI, Node.js, Python and the Meegle skills are external dependencies
+of the optional requirement-creation workflow.

@@ -172,7 +172,7 @@ void GitService::startNext()
     m_runner.start(m_current.program, m_current.arguments, m_current.workingDirectory,
                    timeout, m_current.standardInput, boundedCapture ? 256 * 1024 : 0,
                    (m_current.kind == GitCommandKind::AiStagedDiff
-                    || m_current.kind == GitCommandKind::AiWorkspaceDiff) ? 64 * 1024 : 0);
+                    || m_current.kind == GitCommandKind::AiWorkspaceDiff) ? AiDiffCaptureBytes : 0);
     m_elapsed.start();
     m_waitNotice.start();
     emit activeTaskChanged(m_activeTask);

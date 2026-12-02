@@ -38,3 +38,12 @@ add_executable(repositoryworkflow_test
 target_include_directories(repositoryworkflow_test PRIVATE ../src)
 target_link_libraries(repositoryworkflow_test PRIVATE Qt6::Core Qt6::Network)
 add_test(NAME repositoryworkflow COMMAND repositoryworkflow_test)
+
+add_executable(meeglerequirement_test
+    meeglerequirement_test.cpp
+    ../src/meeglerequirementservice.cpp
+    ../src/meeglerequirementservice.h
+)
+target_include_directories(meeglerequirement_test PRIVATE ../src)
+target_link_libraries(meeglerequirement_test PRIVATE Qt6::Core)
+add_test(NAME meeglerequirement COMMAND meeglerequirement_test)

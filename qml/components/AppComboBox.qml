@@ -17,6 +17,9 @@ ComboBox {
         border.color: control.visualFocus || control.popup.visible ? Theme.focusRing : Theme.separator
     }
     indicator: Icon {
+        // Isolate the scaled Shape: software rendering otherwise leaks it past scroll clips.
+        // Only the 14 px indicator needs a layer, not the entire form.
+        layer.enabled: true
         x: control.width - width - 10
         y: (control.height - height) / 2
         name: "chevrons-up-down"

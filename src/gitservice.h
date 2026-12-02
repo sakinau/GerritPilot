@@ -160,6 +160,7 @@ class GitService final : public TaskReporter
     Q_OBJECT
 public:
     explicit GitService(QObject *parent = nullptr);
+    static constexpr int AiDiffCaptureBytes = 64 * 1024;
 
     bool busy() const override;
     QString activeTask() const override { return m_activeTask; }

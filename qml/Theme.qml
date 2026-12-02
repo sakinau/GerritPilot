@@ -10,7 +10,7 @@ Item {
     Settings {
         id: typographySettings
         category: "Appearance"
-        property int codeFontPointSize: 11
+        property int codeFontPointSize: 10
         property int uiScalePercent: 100
     }
 
@@ -88,8 +88,7 @@ Item {
     readonly property string diffRemoveText: "#B4232C"
     readonly property string diffHunkBackground: "#EEF4FF"
     readonly property string diffHunkText: "#0058C7"
-    readonly property string diffHunkActiveBackground: "#007AFF"
-    readonly property string diffHunkActiveNumber: "#CFE3FF"
+    readonly property string diffHunkActiveBackground: "#E0EDFF"
     readonly property string diffContextText: "#1D1D1F"
     readonly property string diffContextActive: "#F4F6FA"
     readonly property string diffMetaText: "#6E6E73"

@@ -103,8 +103,26 @@ void AiCommitWorkflow::reset()
 {
     ++m_aiRequest;
     m_commitAi.cancel();
+    m_stagedDiff.clear();
+    m_partialStagedFiles.clear();
+    m_stagedFileIndex = 0;
     m_aiChangedFiles.clear();
     m_aiUntrackedFiles.clear();
+}
+
+void AiCommitWorkflow::readStagedFile(const GitCommand &context)
+{
+    const QString path = m_aiChangedFiles.at(m_stagedFileIndex);
+    GitCommand diff = context;
+    diff.arguments = {QStringLiteral("--literal-pathspecs"), QStringLiteral("diff"),
+                      QStringLiteral("--cached"), QStringLiteral("--no-renames"),
+                      QStringLiteral("--no-ext-diff"), QStringLiteral("--no-textconv"),
+                      QStringLiteral("--no-color"), QStringLiteral("--unified=2"),
+                      QStringLiteral("--"), path};
+    diff.title = tr("读取暂存文件 Diff");
+    diff.kind = GitCommandKind::AiStagedDiff;
+    diff.paths = QStringList{path};
+    emit commandRequested(diff);
 }
 
 bool AiCommitWorkflow::handleResult(const GitCommandResult &result)
@@ -132,33 +150,44 @@ bool AiCommitWorkflow::handleResult(const GitCommandResult &result)
             fail(tr("AI 提交说明"), tr("当前仓库没有可用于生成说明的暂存文件。"), WorkflowErrorType::Ai);
             break;
         }
-        GitCommand diff;
-        diff.program = QStringLiteral("git");
-        diff.arguments = {QStringLiteral("--literal-pathspecs"), QStringLiteral("diff"), QStringLiteral("--cached"),
-            QStringLiteral("--no-renames"), QStringLiteral("--no-ext-diff"),
-            QStringLiteral("--no-textconv"), QStringLiteral("--no-color"),
-            QStringLiteral("--unified=4"), QStringLiteral("--")};
-        diff.arguments.append(files);
-        diff.workingDirectory = completed.workingDirectory;
-        diff.repositoryIndex = completed.repositoryIndex;
-        diff.repositoryPath = completed.repositoryPath;
-        diff.title = tr("读取暂存区 Diff");
-        diff.kind = GitCommandKind::AiStagedDiff;
-        diff.diffRequest = completed.diffRequest;
-        diff.paths = files;
-        diff.operationId = completed.operationId;
-        emit commandRequested(diff);
+        // Leave enough room for each file to contribute code as well as headers.
+        if (files.size() > CommitMessagePolicy::stagedDiffBudget / 512) {
+            fail(tr("AI 提交说明"), tr("暂存文件太多，无法为每个文件保留可分析的片段。请拆分暂存改动后重试。"),
+                 WorkflowErrorType::Ai, {}, &completed);
+            break;
+        }
+        m_aiChangedFiles = files;
+        m_stagedFileIndex = 0;
+        m_stagedDiff.clear();
+        m_partialStagedFiles.clear();
+        readStagedFile(completed);
         break;
     }
-    case GitCommandKind::AiStagedDiff:
+    case GitCommandKind::AiStagedDiff: {
         if (output.trimmed().isEmpty()) {
-            fail(tr("AI 提交说明"), tr("暂存区 Diff 为空，未生成提交说明。"), WorkflowErrorType::Ai);
+            fail(tr("AI 提交说明"), tr("未能读取暂存文件 %1 的 Diff，请检查暂存区后重试。")
+                 .arg(m_aiChangedFiles.at(m_stagedFileIndex)), WorkflowErrorType::Ai, {}, &completed);
+            break;
+        }
+        const qsizetype remainingFiles = m_aiChangedFiles.size() - m_stagedFileIndex;
+        const qsizetype budget = (CommitMessagePolicy::stagedDiffBudget - m_stagedDiff.size()) / remainingFiles - 1;
+        if (output.size() > budget || result.standardOutput.size() >= GitService::AiDiffCaptureBytes)
+            m_partialStagedFiles.append(m_aiChangedFiles.at(m_stagedFileIndex));
+        m_stagedDiff += output.left(budget) + QLatin1Char('\n');
+        ++m_stagedFileIndex;
+        if (m_stagedFileIndex < m_aiChangedFiles.size()) {
+            readStagedFile(completed);
         } else {
-            m_commitAi.generate(repository.name, repository.branch, output, completed.paths,
+            if (!m_partialStagedFiles.isEmpty())
+                emit logMessage(tr("AI 提交说明 · 以下暂存文件仅发送了部分 Diff：%1")
+                    .arg(m_partialStagedFiles.join(QStringLiteral("、"))));
+            m_commitAi.generate(repository.name, repository.branch, m_stagedDiff, m_aiChangedFiles,
                                 m_aiExistingMessage, m_aiCommitType, m_aiIssueId, false,
-                                m_aiManualCompiled, m_aiCompileNote, m_aiPurpose, m_aiSecondaryIssueId);
+                                m_aiManualCompiled, m_aiCompileNote, m_aiPurpose, m_aiSecondaryIssueId,
+                                m_partialStagedFiles);
         }
         break;
+    }
     case GitCommandKind::AiWorkspaceFiles: {
         const auto changed = m_repositories.ownRepositoryFiles(completed.repositoryIndex, GitStatusParser::parse(output));
         QStringList trackedPaths;

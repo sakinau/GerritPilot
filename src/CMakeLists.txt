@@ -14,6 +14,8 @@ qt_add_executable(gerritpilot MANUAL_FINALIZATION
     commitmessageaiservice.cpp
     commitmessageaiservice.h
     commitmessagepolicy.h
+    meeglerequirementservice.h
+    meeglerequirementservice.cpp
     processrunner.cpp
     processrunner.h
     repositorymodel.cpp
@@ -77,6 +79,7 @@ set(GERRITPILOT_QML_FILES
     ../qml/features/repositories/ChangesFileList.qml
     ../qml/features/repositories/CommitEditor.qml
     ../qml/features/repositories/AiCommitDialog.qml
+    ../qml/features/repositories/MeegleRequirementDialog.qml
     ../qml/features/repositories/CommitIssues.js
     ../qml/features/repositories/StashDialog.qml
     ../qml/features/repositories/HistoryPane.qml
@@ -170,7 +173,17 @@ install(TARGETS gerritpilot
     BUNDLE DESTINATION .
     RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
-install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/GerritPilot")
+set(license_dir "${CMAKE_INSTALL_DATADIR}/licenses/GerritPilot")
+install(FILES "${PROJECT_SOURCE_DIR}/LICENSE"
+    "${PROJECT_SOURCE_DIR}/packaging/ThirdPartyNotices.txt"
+    "${PROJECT_SOURCE_DIR}/packaging/LGPL-3.0.txt"
+    "${PROJECT_SOURCE_DIR}/packaging/GPL-3.0.txt"
+    DESTINATION "${license_dir}")
+if(UNIX AND NOT APPLE)
+    # The Qt online installer ships binary and source attribution manifests.
+    install(DIRECTORY "${Qt6_DIR}/../../../sbom/" DESTINATION "${license_dir}/qt-sbom"
+        OPTIONAL FILES_MATCHING PATTERN "*.spdx")
+endif()
 install(FILES "${PROJECT_SOURCE_DIR}/qml/assets/gerritpilot.svg"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps")
 install(FILES "${PROJECT_SOURCE_DIR}/packaging/gerritpilot.desktop"
@@ -183,3 +196,9 @@ qt_generate_deploy_qml_app_script(
     NO_UNSUPPORTED_PLATFORM_ERROR
 )
 install(SCRIPT ${deploy_script})
+
+if(UNIX AND NOT APPLE)
+    configure_file("${PROJECT_SOURCE_DIR}/packaging/PruneQtStyles.cmake.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/PruneQtStyles.cmake" @ONLY)
+    install(SCRIPT "${CMAKE_CURRENT_BINARY_DIR}/PruneQtStyles.cmake")
+endif()

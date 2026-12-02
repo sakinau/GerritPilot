@@ -7,11 +7,13 @@
 #include <QString>
 #include <QStringList>
 #include <QUrl>
+#include <QVariantMap>
 
 class CommitMessageAiService final : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(bool requirementBusy READ requirementBusy NOTIFY requirementBusyChanged)
     Q_PROPERTY(QString lastCandidate READ lastCandidate NOTIFY candidateReady)
     Q_PROPERTY(QString lastError READ lastError NOTIFY errorOccurred)
     Q_PROPERTY(QString apiEndpoint READ apiEndpoint WRITE setApiEndpoint NOTIFY apiEndpointChanged)
@@ -25,6 +27,9 @@ public:
     ~CommitMessageAiService() override;
 
     bool busy() const { return m_busy; }
+    bool requirementBusy() const { return m_requirementReply != nullptr; }
+    Q_INVOKABLE void generateRequirementDraft(const QString &intent);
+    Q_INVOKABLE void cancelRequirementDraft();
     QString lastCandidate() const { return m_lastCandidate; }
     QString lastError() const { return m_lastError; }
 
@@ -51,7 +56,8 @@ public:
                               const QString &issueId, bool wholeRepository,
                               bool manualCompiled = false, const QString &compileNote = QString(),
                               const QString &purpose = QString(),
-                              const QString &secondaryIssueId = QString());
+                              const QString &secondaryIssueId = QString(),
+                              const QStringList &partialDiffFiles = QStringList());
     Q_INVOKABLE QString issueValidationError(const QString &commitType, const QString &issueId,
                                              const QString &secondaryIssueId) const;
     Q_INVOKABLE void cancel();
@@ -68,6 +74,9 @@ public:
                                         const QString &secondaryIssueId = QString());
 
 signals:
+    void requirementBusyChanged();
+    void requirementDraftReady(const QVariantMap &draft);
+    void requirementDraftFailed(const QString &message);
     void busyChanged(bool busy);
     void candidateReady(const QString &candidate);
     void errorOccurred(const QString &error);
@@ -89,6 +98,7 @@ private:
 
     QNetworkAccessManager m_nam;
     QNetworkReply *m_currentReply = nullptr;
+    QNetworkReply *m_requirementReply = nullptr;
     QNetworkReply *m_testReply = nullptr;
     bool m_busy = false;
     QString m_lastCandidate;

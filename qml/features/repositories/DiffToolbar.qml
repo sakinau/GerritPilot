@@ -16,6 +16,8 @@ Rectangle {
     readonly property string fileName: filePath.length ? filePath.slice(filePath.lastIndexOf("/") + 1) : ""
     readonly property string fileDir: filePath.indexOf("/") >= 0 ? filePath.slice(0, filePath.lastIndexOf("/")) : ""
 
+    readonly property bool compactOptions: width < 520
+
     implicitHeight: 42
     color: Theme.surface
 
@@ -47,10 +49,11 @@ Rectangle {
             elide: Text.ElideMiddle
             // The file name keeps its width; only the directory gives way.
             Layout.preferredWidth: implicitWidth
-            Layout.minimumWidth: Math.min(implicitWidth, 80)
+            Layout.minimumWidth: 24
+            Layout.fillWidth: root.compactOptions
         }
         Text {
-            visible: root.fileDir.length > 0
+            visible: root.fileDir.length > 0 && !root.compactOptions
             text: root.fileDir
             color: Theme.tertiaryText
             font.pixelSize: Theme.fontCaption
@@ -71,7 +74,7 @@ Rectangle {
             iconName: "alert-triangle"
             tone: "orange"
         }
-        Item { Layout.fillWidth: true; visible: root.fileDir.length === 0 }
+        Item { Layout.fillWidth: true; visible: !root.compactOptions && root.fileDir.length === 0 }
 
         PrimaryButton {
             visible: root.filePath.length > 0
@@ -88,22 +91,52 @@ Rectangle {
             toolTip: "刷新当前仓库"
             implicitWidth: 28
             implicitHeight: 28
-            enabled: root.workspace && !root.workspace.busy && root.workspace.selectedPath.length > 0
+            enabled: !!root.workspace && !root.workspace.busy && root.workspace.selectedPath.length > 0
             onClicked: root.workspace.refreshActive()
         }
         SegmentedControl {
+            visible: !root.compactOptions
             compact: true
             model: ["统一", "左右对比"]
             currentIndex: root.sideBySide ? 1 : 0
             onActivated: index => root.sideBySideRequested(index === 1)
         }
         ToggleChip {
+            visible: !root.compactOptions
             text: "忽略空白"
             toolTip: "对比时忽略空白字符改动"
             checked: root.workspace ? Boolean(root.workspace.ignoreWhitespace) : false
             onClicked: {
                 if (root.workspace)
                     root.workspace.ignoreWhitespace = !root.workspace.ignoreWhitespace
+            }
+        }
+        IconButton {
+            objectName: "diffOptionsButton"
+            visible: root.compactOptions
+            iconName: "more-horizontal"
+            toolTip: "Diff 显示选项"
+            onClicked: diffOptions.popup(width - diffOptions.width, height + 4)
+            AppMenu {
+                id: diffOptions
+                AppMenuItem {
+                    text: "统一"
+                    checkable: true
+                    checked: !root.sideBySide
+                    onTriggered: root.sideBySideRequested(false)
+                }
+                AppMenuItem {
+                    text: "左右对比"
+                    checkable: true
+                    checked: root.sideBySide
+                    onTriggered: root.sideBySideRequested(true)
+                }
+                AppMenuItem {
+                    text: "忽略空白"
+                    checkable: true
+                    checked: root.workspace ? Boolean(root.workspace.ignoreWhitespace) : false
+                    onTriggered: if (root.workspace) root.workspace.ignoreWhitespace = !root.workspace.ignoreWhitespace
+                }
             }
         }
     }

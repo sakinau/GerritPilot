@@ -25,12 +25,12 @@ GerritPilot 是一款面向 Git、Repo 和 Gerrit 工作流的 Linux 桌面工�
 获取内部试用压缩包后，在终端进入压缩包所在目录：
 
 ```bash
-tar -xzf GerritPilot-v0.1.0-beta.1-linux-x86_64-internal-20261028.tar.gz
-cd GerritPilot-v0.1.0-beta.1-linux-x86_64-internal-20261028
+tar -xzf GerritPilot-v0.1.0-beta.2-linux-x86_64-internal-20261202.tar.gz
+cd GerritPilot-v0.1.0-beta.2-linux-x86_64-internal-20261202
 ./bin/gerritpilot
 ```
 
-该包当前用于内部试用，尚未作为 GitHub Release 发布；后续版本的文件名可能不同。
+上面的文件名对应 beta.2 内部验收候选，实际使用时以收到的压缩包名为准。
 
 ### 从源码构建
 

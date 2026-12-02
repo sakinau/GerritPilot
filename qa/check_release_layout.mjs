@@ -47,7 +47,8 @@ function scan(directory) {
 scan(root);
 for (const required of ['bin/gerritpilot', 'bin/qt.conf', 'qml/QtQuick/Controls/Basic/qmldir',
     'qml/QtQuick/Dialogs/qmldir', 'plugins/platforms/libqxcb.so',
-    'share/licenses/GerritPilot/LICENSE']) {
+    'share/licenses/GerritPilot/LICENSE', 'share/licenses/GerritPilot/ThirdPartyNotices.txt',
+    'share/licenses/GerritPilot/LGPL-3.0.txt', 'share/licenses/GerritPilot/GPL-3.0.txt']) {
     if (!usableFile(required))
         problems.push(`Missing runtime file: ${required}`);
 }

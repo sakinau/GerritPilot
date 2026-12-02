@@ -186,11 +186,18 @@ int main(int argc, char **argv)
         collection.generate({}, 0, QStringLiteral("fix"), QStringLiteral("m-7114324437"), false, {}, {}, QStringLiteral("r-7118000461"));
         CHECK(trace.commands.size() == 1);
         const auto files = trace.commands.first();
-        const QString paths = QStringLiteral("a.cpp") + QChar(0) + QStringLiteral("nested/child.cpp") + QChar(0);
+        const QString paths = QStringLiteral("a.cpp") + QChar(0) + QStringLiteral("nested/child.cpp") + QChar(0)
+            + QStringLiteral("z.cpp") + QChar(0);
         collection.handleResult(reply(files, paths));
         CHECK(trace.commands.size() == 2);
         CHECK(trace.commands.last().kind == GitCommandKind::AiStagedDiff);
         CHECK(trace.commands.last().paths == QStringList{QStringLiteral("a.cpp")});
+        const auto firstDiff = trace.commands.last();
+        collection.handleResult(reply(firstDiff, QString(64 * 1024, QLatin1Char('x'))));
+        CHECK(trace.commands.size() == 3);
+        CHECK(trace.commands.last().kind == GitCommandKind::AiStagedDiff);
+        CHECK(trace.commands.last().paths == QStringList{QStringLiteral("z.cpp")});
+        CHECK(!service.busy()); // The first file must not trigger generation by itself.
         collection.reset();
         trace.commands.clear();
         collection.handleResult(reply(files, paths));

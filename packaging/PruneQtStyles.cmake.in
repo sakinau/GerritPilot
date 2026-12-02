@@ -1,0 +1,13 @@
+# GerritPilot selects Basic explicitly. Keep Controls and Basic implementation modules.
+set(package_root "$ENV{DESTDIR}${CMAKE_INSTALL_PREFIX}")
+foreach(style IN ITEMS Fusion Material Imagine Universal FluentWinUI3 Windows macOS iOS)
+    file(REMOVE_RECURSE "${package_root}/qml/QtQuick/Controls/${style}")
+endforeach()
+file(GLOB style_libraries
+    "${package_root}/@CMAKE_INSTALL_LIBDIR@/libQt6QuickControls2*.so*")
+foreach(library IN LISTS style_libraries)
+    get_filename_component(name "${library}" NAME)
+    if(name MATCHES "^libQt6QuickControls2(Fusion|Material|Imagine|Universal|FluentWinUI3|Windows|MacOS|IOS)")
+        file(REMOVE "${library}")
+    endif()
+endforeach()

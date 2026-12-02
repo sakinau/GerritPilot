@@ -41,6 +41,9 @@ int main(int argc, char **argv)
     CHECK(CommitMessagePolicy::prepareIssues(QStringLiteral("feat"), requirement, QString(),
                                              &primary, &secondary, &error));
     CHECK(primary == requirement && secondary.isEmpty());
+    CHECK(CommitMessagePolicy::prepareIssues(QStringLiteral("chg"), requirement, QString(),
+                                             &primary, &secondary, &error));
+    CHECK(primary == requirement && secondary.isEmpty());
     CHECK(!CommitMessagePolicy::prepareIssues(QStringLiteral("unknown"), requirement, QString(),
                                               &primary, &secondary, &error));
     CHECK(CommitMessagePolicy::scope(QStringLiteral("module/application/mv_avm/")) == QStringLiteral("avm"));

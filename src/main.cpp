@@ -1,5 +1,6 @@
 #include "workspacecontroller.h"
 #include "repoproject.h"
+#include "meeglerequirementservice.h"
 
 #include <QFont>
 #include <QIcon>
@@ -60,9 +61,11 @@ int main(int argc, char *argv[])
 
     WorkspaceController workspace;
     RepoProject repoProject(&workspace);
+    MeegleRequirementService meegleRequirement;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("workspace"), &workspace);
     engine.rootContext()->setContextProperty(QStringLiteral("repoProject"), &repoProject);
+    engine.rootContext()->setContextProperty(QStringLiteral("meegleRequirement"), &meegleRequirement);
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed,
                      &application, [] { QCoreApplication::exit(-1); },
                      Qt::QueuedConnection);

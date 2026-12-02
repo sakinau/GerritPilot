@@ -46,7 +46,16 @@ Item {
         }
     }
 
-    readonly property var parsedRows: renderingEnabled ? DiffParser.parse(diffText) : []
+    readonly property var parsedRows: {
+        if (!renderingEnabled) return []
+        const rows = DiffParser.parse(diffText)
+        for (const row of rows) {
+            if (row.kind === "hunk") row.text = row.text.match(/^@@ (.*?) @@/)?.[1] || row.text
+        }
+        const singleFile = isWorktreeDiff
+        return rows.filter(row => row.kind !== "meta"
+            || (!/^(index |--- |\+\+\+ )/.test(row.text) && !(singleFile && row.text.startsWith("diff --git"))))
+    }
     readonly property var pairedRows: renderingEnabled && sideBySide ? DiffParser.paired(parsedRows) : []
     // Page in display order. Paired rows are not monotonic in sourceIndex:
     // a long removal block may pair with additions thousands of source rows later.
@@ -179,17 +188,14 @@ Item {
 
         if (row.kind === "add") {
             color = Theme.diffAddText
-            background = isActiveHunk ? Theme.diffAddBackgroundActive : Theme.diffAddBackground
             prefix = "+"
         } else if (row.kind === "remove" || row.kind === "marker") {
             color = Theme.diffRemoveText
-            background = isActiveHunk ? Theme.diffRemoveBackgroundActive : Theme.diffRemoveBackground
+            if (row.kind === "marker") background = Theme.diffRemoveBackground
             prefix = row.kind === "remove" ? "−" : " "
         } else if (row.kind === "hunk") {
             isHunkHeader = true
-            color = isActiveHunk ? "#FFFFFF" : Theme.diffHunkText
-            background = isActiveHunk ? Theme.diffHunkActiveBackground : Theme.diffHunkBackground
-            prefix = "@"
+            color = Theme.diffHunkText
         } else if (row.kind === "context") {
             background = isActiveHunk ? Theme.diffContextActive : "transparent"
         } else {
@@ -200,21 +206,14 @@ Item {
                                 : paddedLine(oldSide ? row.oldNumber : row.newNumber)
 
         const activeQuery = (query !== undefined ? query : root.searchQuery)
-        let textFormatted = activeQuery ? highlightSearch(row.text, activeQuery) : escaped(row.text)
-
-        if (isHunkHeader && row.hunkIndex >= 0) {
-            const hunkBadge = isActiveHunk
-                ? "<b>[当前代码块 #" + (row.hunkIndex + 1) + "]</b> "
-                : "[代码块 #" + (row.hunkIndex + 1) + "] "
-            textFormatted = hunkBadge + textFormatted
-        }
-
-        const numColor = isHunkHeader && isActiveHunk ? Theme.diffHunkActiveNumber : Theme.diffLineNumber
-        const numBg = isHunkHeader && isActiveHunk ? Theme.diffHunkActiveBackground : (isActiveHunk && background !== "transparent" ? background : "transparent")
-
-        return "<span style='color:" + numColor + ";background-color:" + numBg + "'>" + numbers
-             + "</span><span style='color:" + color + ";background-color:" + background + (isHunkHeader && isActiveHunk ? ";font-weight:bold" : "") + "'> "
-             + prefix + " " + textFormatted + "</span>"
+        const visibleText = row.text
+        const formatted = activeQuery ? highlightSearch(visibleText, activeQuery) : escaped(visibleText)
+        if (isHunkHeader)
+            return "<span style='color:" + color + "'>" + (isActiveHunk ? "▎" : " ")
+                 + "块 " + (row.hunkIndex + 1) + "  " + formatted + "</span>"
+        return "<span style='color:" + Theme.diffLineNumber + "'>" + numbers
+             + "</span><span style='color:" + color + ";background-color:" + background + "'> "
+             + prefix + " " + formatted + "</span>"
     }
 
     function renderedDiff(oldSide, unified, query, fontSize) {
@@ -227,13 +226,23 @@ Item {
         // of <br> lines in one <pre> become a single oversized scene-graph text
         // block, which can disappear when its middle enters the viewport.
         const blockStart = "<pre style='font-family:DejaVu Sans Mono;font-size:" + size + "pt;margin:0'>"
+        function block(row, index) {
+            let color = ""
+            if (row) {
+                const active = index >= 0 && index === root.currentHunkIndex
+                if (row.kind === "add") color = active ? Theme.diffAddBackgroundActive : Theme.diffAddBackground
+                if (row.kind === "remove") color = active ? Theme.diffRemoveBackgroundActive : Theme.diffRemoveBackground
+                if (row.kind === "hunk") color = active ? Theme.diffHunkActiveBackground : Theme.diffHunkBackground
+            }
+            return color ? blockStart.replace("margin:0", "margin:0;background-color:" + color) : blockStart
+        }
         const blocks = []
         if (unified) {
             for (const row of rows)
-                blocks.push(blockStart + rowHtml(row, false, true, row.hunkIndex, effectiveQuery) + "</pre>")
+                blocks.push(block(row, row.hunkIndex) + rowHtml(row, false, true, row.hunkIndex, effectiveQuery) + "</pre>")
         } else {
             for (const pair of rows)
-                blocks.push(blockStart + rowHtml(oldSide ? pair.left : pair.right, oldSide, false, pair.hunkIndex, effectiveQuery) + "</pre>")
+                blocks.push(block(oldSide ? pair.left : pair.right, pair.hunkIndex) + rowHtml(oldSide ? pair.left : pair.right, oldSide, false, pair.hunkIndex, effectiveQuery) + "</pre>")
         }
         return blocks.join("")
     }
