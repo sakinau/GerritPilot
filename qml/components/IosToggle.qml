@@ -5,7 +5,7 @@ import GerritPilot
 Item {
     id: root
     property bool checked: false
-    property color activeColor: Theme.accent
+    property color activeColor: Theme.green
     signal toggled(bool value)
 
     implicitWidth: 42

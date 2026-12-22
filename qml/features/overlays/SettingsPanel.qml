@@ -42,7 +42,7 @@ Popup {
                 Layout.preferredWidth: 28
                 Layout.preferredHeight: 28
                 radius: 7
-                color: "#8E8E93"
+                color: Theme.tertiaryText
                 Icon { anchors.centerIn: parent; name: "settings"; size: 16; strokeWidth: 1.8; color: Theme.textOnAccent }
             }
             Text { text: "设置"; color: Theme.text; font.pixelSize: Theme.fontHeading; font.weight: Font.DemiBold; Layout.fillWidth: true }

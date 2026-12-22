@@ -80,6 +80,7 @@ set(GERRITPILOT_QML_FILES
     ../qml/features/repositories/CommitEditor.qml
     ../qml/features/repositories/AiCommitDialog.qml
     ../qml/features/repositories/MeegleRequirementDialog.qml
+    ../qml/features/repositories/MeegleRequirementPage.qml
     ../qml/features/repositories/CommitIssues.js
     ../qml/features/repositories/StashDialog.qml
     ../qml/features/repositories/HistoryPane.qml
