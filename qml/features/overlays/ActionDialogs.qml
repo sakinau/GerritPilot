@@ -1004,11 +1004,27 @@ Item {
     AppDialog {
         id: pushDialog
         objectName: "pushDialog"
-        preferredWidth: 540
-        title: "推送 Gerrit 评审"
+        preferredWidth: 480
+        title: ""
+        header: Item { implicitHeight: 0 }
+        padding: 0
+        topPadding: 0
+        bottomPadding: 0
+        leftPadding: 0
+        rightPadding: 0
+        spacing: 0
         standardButtons: Dialog.Cancel | Dialog.Ok
 
+        background: Rectangle {
+            radius: Theme.radiusXLarge
+            color: Theme.surfaceGrouped
+            border.width: 1
+            border.color: Theme.separatorSoft
+        }
+
+        property var footerButtonBox: null
         property string selectedTargetBranch: ""
+        property string branchSearchQuery: ""
         property string currentTopic: ""
         property string currentRemote: ""
         property string currentReviewers: ""
@@ -1017,7 +1033,8 @@ Item {
         property int workState: 0 // 0 keep, 1 WIP, 2 ready
         property bool privateChange: false
         property string patchsetMessage: ""
-        property bool showAdvanced: false
+        property bool commandExpanded: false
+
         readonly property var pushOptions: ({
             topic: currentTopic.trim(),
             reviewers: currentReviewers,
@@ -1029,14 +1046,21 @@ Item {
         })
         readonly property string optionsError: root.workspace && typeof root.workspace.pushOptionsError === "function"
             ? root.workspace.pushOptionsError(pushOptions) : ""
+        readonly property int advancedModifiedCount: {
+            let count = 0
+            if (workState !== 0) count++
+            if (privateChange) count++
+            if (currentHashtags.trim().length > 0) count++
+            if (patchsetMessage.trim().length > 0) count++
+            return count
+        }
         readonly property var filteredBranchChoices: {
-            const query = branchSearchInput.text.trim().toLowerCase()
+            const query = branchSearchQuery.trim().toLowerCase()
             if (!query.length) return candidateBranches
             return candidateBranches.filter(function(branch) {
                 return branch.toLowerCase().indexOf(query) !== -1
             })
         }
-
         readonly property var candidateBranches: {
             let list = []
             if (root.workspace) {
@@ -1052,11 +1076,9 @@ Item {
             }
             return list
         }
-
         readonly property string previewCommand: root.workspace
             ? root.workspace.pushCommandPreview(currentRemote, selectedTargetBranch.trim(), pushOptions)
             : "未指定目标分支"
-
         readonly property bool branchExists: root.workspace && root.workspace.remoteBranchesLoaded
             && root.workspace.remoteBranchesRemote === currentRemote.trim()
             && root.workspace.remoteBranches.indexOf(selectedTargetBranch.trim()) !== -1
@@ -1065,16 +1087,22 @@ Item {
                                         && currentRemote.trim().length > 0
                                         && (!root.workspace || !root.workspace.busy)
 
+        function findButton(which) {
+            if (footerButtonBox) {
+                const btn = footerButtonBox.standardButton(which)
+                if (btn) return btn
+            }
+            return pushDialog.standardButton(which)
+        }
+
         function updateOkButton() {
-            const okBtn = pushDialog.standardButton(Dialog.Ok)
+            const okBtn = findButton(Dialog.Ok)
             if (okBtn) {
                 okBtn.enabled = canPush
                 okBtn.text = "确认推送 Gerrit"
             }
-            const cancelBtn = pushDialog.standardButton(Dialog.Cancel)
-            if (cancelBtn) {
-                cancelBtn.text = "取消"
-            }
+            const cancelBtn = findButton(Dialog.Cancel)
+            if (cancelBtn) cancelBtn.text = "取消"
         }
 
         function chooseBranch(index) {
@@ -1083,30 +1111,25 @@ Item {
             updateOkButton()
         }
 
-        onOpened: {
-            selectedTargetBranch = ""
-            currentRemote = (root.workspace && root.workspace.remote.length) ? root.workspace.remote : "origin"
-            const initialBranch = (root.workspace && root.workspace.targetBranch.length)
-                ? root.workspace.targetBranch
-                : ""
-            selectedTargetBranch = initialBranch
-            currentTopic = root.workspace ? (root.workspace.topic || "") : ""
-            // Reviewers and CC persist per repository; the remaining options apply to one push.
-            currentReviewers = root.workspace ? (root.workspace.reviewers || "") : ""
-            currentCc = root.workspace ? (root.workspace.cc || "") : ""
-            currentHashtags = ""
+        function resetAdvancedOptions() {
             workState = 0
             privateChange = false
+            currentHashtags = ""
             patchsetMessage = ""
-            showAdvanced = false
+        }
 
-            branchSearchInput.text = ""
-            topicInput.text = currentTopic
-            reviewersInput.text = currentReviewers
-            ccInput.text = currentCc
-            hashtagsInput.text = ""
-            messageInput.text = ""
-            remoteInput.text = currentRemote
+        onOpened: {
+            commandExpanded = false
+            if (pushStack.depth > 1)
+                pushStack.pop(null)
+            currentRemote = (root.workspace && root.workspace.remote.length) ? root.workspace.remote : "origin"
+            selectedTargetBranch = (root.workspace && root.workspace.targetBranch.length)
+                ? root.workspace.targetBranch : ""
+            branchSearchQuery = ""
+            currentTopic = root.workspace ? (root.workspace.topic || "") : ""
+            currentReviewers = root.workspace ? (root.workspace.reviewers || "") : ""
+            currentCc = root.workspace ? (root.workspace.cc || "") : ""
+            resetAdvancedOptions()
             if (root.workspace && typeof root.workspace.requestRemoteBranches === "function")
                 root.workspace.requestRemoteBranches(currentRemote)
             updateOkButton()
@@ -1130,303 +1153,645 @@ Item {
             }
         }
 
-        contentItem: ScrollView {
-            id: pushScroll
-            implicitHeight: pushForm.implicitHeight
-            contentWidth: availableWidth - 14
-            clip: true
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-            ColumnLayout {
-                id: pushForm
-                width: pushScroll.contentWidth
-                spacing: 12
+        footer: Rectangle {
+            color: Theme.surfaceGrouped
+            radius: Theme.radiusXLarge
+            implicitHeight: pushFooterCol.implicitHeight
 
-                Text {
-                    text: "请确认上传目标分支与参数："
-                    color: Theme.secondaryText
-                    font.pixelSize: Theme.fontSecondary
-                }
+            Rectangle {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: Theme.radiusXLarge
+                color: Theme.surfaceGrouped
+            }
+            Rectangle {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 1
+                color: Theme.separatorSoft
+            }
+
+            ColumnLayout {
+                id: pushFooterCol
+                anchors.fill: parent
+                spacing: 0
 
                 Rectangle {
+                    visible: pushDialog.commandExpanded
                     Layout.fillWidth: true
-                    Layout.preferredHeight: Math.max(56, pushPreviewText.implicitHeight + 20)
-                    color: Theme.accentSoft
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    Layout.topMargin: 10
+                    implicitHeight: Math.max(44, pushCmdRow.implicitHeight + 16)
                     radius: Theme.radiusMedium
-                    border.color: Theme.tones.info.border
-                    Text {
-                        id: pushPreviewText
+                    color: Theme.surface
+
+                    RowLayout {
+                        id: pushCmdRow
                         anchors.fill: parent
-                        anchors.margins: 10
-                        text: pushDialog.previewCommand
-                        color: Theme.accent
-                        font.family: Theme.monoFontFamily
-                        font.pixelSize: Theme.fontSecondary
-                        verticalAlignment: Text.AlignVCenter
-                        wrapMode: Text.WrapAnywhere
-                    }
-                }
+                        anchors.margins: 8
+                        spacing: 8
 
-                Text {
-                    Layout.fillWidth: true
-                    wrapMode: Text.WrapAnywhere
-                    color: Theme.secondaryText
-                    text: root.workspace && root.workspace.remoteBranchesRemote === pushDialog.currentRemote
-                        ? "实际推送地址：" + (root.workspace.pushRemoteUrl || "待查询") : "Remote 已变更，请查询目标分支"
-                }
-                PrimaryButton {
-                    text: "刷新远端目标分支"
-                    kind: "gray"
-                    compact: true
-                    iconName: "refresh"
-                    enabled: root.workspace && !root.workspace.busy
-                    onClicked: root.workspace.requestRemoteBranches(pushDialog.currentRemote)
-                }
-                GridLayout {
-                    // Connection and branch selection belong to the same Remote.
-                    Layout.fillWidth: true
-                    columns: 2
-                    rowSpacing: 10
-                    columnSpacing: 12
-
-                    Text {
-                        text: "当前仓库："
-                        color: Theme.tertiaryText
-                        font.pixelSize: Theme.fontSecondary
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    Text {
-                        text: root.workspace ? (root.workspace.selectedName + " (" + root.workspace.selectedPath + ")") : ""
-                        color: Theme.text
-                        font.pixelSize: Theme.fontSecondary
-                        font.weight: Font.DemiBold
-                        Layout.fillWidth: true
-                        elide: Text.ElideMiddle
-                    }
-
-                    Text {
-                        text: "当前本地分支："
-                        color: Theme.tertiaryText
-                        font.pixelSize: Theme.fontSecondary
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    Text {
-                        text: root.workspace ? root.workspace.selectedBranch : ""
-                        color: Theme.text
-                        font.pixelSize: Theme.fontSecondary
-                        Layout.fillWidth: true
-                    }
-
-                    Text {
-                        text: "推送远端："
-                        color: Theme.tertiaryText
-                        font.pixelSize: Theme.fontSecondary
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    AppTextField {
-                        id: remoteInput
-                        objectName: "remoteInput"
-                        Layout.fillWidth: true
-                        font.pixelSize: Theme.fontSecondary
-                        placeholderText: "例如 origin"
-                        onEditingFinished: {
-                            if (root.workspace && typeof root.workspace.requestRemoteBranches === "function")
-                                root.workspace.requestRemoteBranches(text.trim())
-                        }
-                        onTextChanged: {
-                            pushDialog.currentRemote = text.trim()
-                            pushDialog.updateOkButton()
-                        }
-                    }
-
-                    Text {
-                        text: "推送目标分支："
-                        color: Theme.tertiaryText
-                        font.pixelSize: Theme.fontSecondary
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        spacing: 6
-                        AppTextField {
-                            id: branchSearchInput
-                            objectName: "branchSearchInput"
+                        Text {
                             Layout.fillWidth: true
-                            placeholderText: "搜索远端目标分支"
-                            font.pixelSize: Theme.fontSecondary
-                            onTextChanged: {
-                                pushDialog.selectedTargetBranch = ""
-                                pushDialog.updateOkButton()
+                            text: pushDialog.previewCommand
+                            color: pushDialog.canPush ? Theme.text : Theme.redText
+                            font.family: Theme.monoFontFamily
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.WrapAnywhere
+                            verticalAlignment: Text.AlignVCenter
+                        }
+
+                        PrimaryButton {
+                            text: "复制"
+                            kind: "plain"
+                            compact: true
+                            iconName: "copy"
+                            enabled: pushDialog.previewCommand.length > 0
+                            onClicked: {
+                                if (root.workspace && typeof root.workspace.copyToClipboard === "function")
+                                    root.workspace.copyToClipboard(pushDialog.previewCommand)
                             }
                         }
-                        AppComboBox {
-                            id: branchCombo
-                            objectName: "branchCombo"
+                    }
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 14
+                    Layout.rightMargin: 16
+                    Layout.topMargin: 10
+                    Layout.bottomMargin: 12
+                    spacing: 8
+
+                    Rectangle {
+                        implicitWidth: pushCmdToggleRow.implicitWidth + 16
+                        implicitHeight: 28
+                        radius: Theme.radiusSmall
+                        color: pushDialog.commandExpanded ? Theme.accentSoft : (pushCmdToggleMouse.containsMouse ? Theme.hoverFill : "transparent")
+                        RowLayout {
+                            id: pushCmdToggleRow
+                            anchors.centerIn: parent
+                            spacing: 5
+                            Icon {
+                                name: "terminal"
+                                size: 13
+                                color: pushDialog.commandExpanded ? Theme.accent : Theme.secondaryText
+                            }
+                            Text {
+                                text: "命令"
+                                font.pixelSize: Theme.fontSecondary
+                                font.weight: pushDialog.commandExpanded ? Font.Medium : Font.Normal
+                                color: pushDialog.commandExpanded ? Theme.accent : Theme.secondaryText
+                            }
+                        }
+                        MouseArea {
+                            id: pushCmdToggleMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: pushDialog.commandExpanded = !pushDialog.commandExpanded
+                        }
+                    }
+
+                    Item { Layout.fillWidth: true }
+
+                    DialogButtonBox {
+                        id: pushButtonBox
+                        standardButtons: pushDialog.standardButtons
+                        alignment: Qt.AlignRight
+                        buttonLayout: DialogButtonBox.MacLayout
+                        spacing: 8
+                        padding: 0
+                        background: Item { }
+                        onAccepted: pushDialog.accept()
+                        onRejected: pushDialog.reject()
+                        Component.onCompleted: {
+                            pushDialog.footerButtonBox = pushButtonBox
+                            pushDialog.updateOkButton()
+                        }
+                        delegate: PrimaryButton {
+                            kind: DialogButtonBox.buttonRole === DialogButtonBox.AcceptRole
+                                  || DialogButtonBox.buttonRole === DialogButtonBox.YesRole
+                                ? "filled" : "gray"
+                        }
+                    }
+                }
+            }
+        }
+
+        contentItem: Item {
+            implicitWidth: 480
+            implicitHeight: pushStack.depth > 1 ? 430 : 418
+
+            StackView {
+                id: pushStack
+                anchors.fill: parent
+                clip: true
+                initialItem: pushMainPage
+
+                pushEnter: Transition {
+                    PropertyAnimation { property: "x"; from: pushStack.width; to: 0; duration: Theme.animationNormal; easing.type: Easing.OutCubic }
+                }
+                pushExit: Transition {
+                    PropertyAnimation { property: "x"; from: 0; to: -pushStack.width * 0.28; duration: Theme.animationNormal; easing.type: Easing.OutCubic }
+                    PropertyAnimation { property: "opacity"; from: 1; to: 0.7; duration: Theme.animationNormal }
+                }
+                popEnter: Transition {
+                    PropertyAnimation { property: "x"; from: -pushStack.width * 0.28; to: 0; duration: Theme.animationNormal; easing.type: Easing.OutCubic }
+                    PropertyAnimation { property: "opacity"; from: 0.7; to: 1; duration: Theme.animationNormal }
+                }
+                popExit: Transition {
+                    PropertyAnimation { property: "x"; from: 0; to: pushStack.width; duration: Theme.animationNormal; easing.type: Easing.OutCubic }
+                }
+            }
+        }
+
+        Component {
+            id: pushMainPage
+            ColumnLayout {
+                spacing: 0
+
+                // Header bar
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 18
+                    Layout.rightMargin: 12
+                    Layout.topMargin: 14
+                    Layout.bottomMargin: 10
+                    spacing: 4
+                    Text {
+                        text: "推送 Gerrit 评审"
+                        color: Theme.text
+                        font.pixelSize: Theme.fontHeading
+                        font.weight: Font.DemiBold
+                        Layout.fillWidth: true
+                    }
+                    IconButton {
+                        iconName: "refresh"
+                        toolTip: "刷新远端目标分支"
+                        enabled: root.workspace && !root.workspace.busy
+                        onClicked: root.workspace.requestRemoteBranches(pushDialog.currentRemote)
+                    }
+                    IconButton {
+                        iconName: "x"
+                        toolTip: "关闭"
+                        onClicked: pushDialog.reject()
+                    }
+                }
+
+                ScrollView {
+                    id: pushMainScroll
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    contentWidth: availableWidth
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                    ScrollBar.vertical: RightScrollBar { }
+
+                    ColumnLayout {
+                        width: pushMainScroll.availableWidth
+                        spacing: 12
+
+                        // Group 1: Target
+                        InsetGroup {
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+
+                            InsetRow {
+                                title: "推送远端"
+                                titlePixelSize: Theme.fontBody
+                                rowHeight: 44
+                                AppTextField {
+                                    id: remoteInput
+                                    objectName: "remoteInput"
+                                    Layout.preferredWidth: 240
+                                    implicitHeight: 28
+                                    font.pixelSize: Theme.fontSecondary
+                                    horizontalAlignment: Text.AlignRight
+                                    placeholderText: "例如 origin"
+                                    text: pushDialog.currentRemote
+                                    background: Rectangle {
+                                        radius: 6
+                                        color: remoteInput.activeFocus ? Theme.surfaceGrouped : "transparent"
+                                    }
+                                    onEditingFinished: {
+                                        if (root.workspace && typeof root.workspace.requestRemoteBranches === "function")
+                                            root.workspace.requestRemoteBranches(text.trim())
+                                    }
+                                    onTextEdited: {
+                                        pushDialog.currentRemote = text.trim()
+                                        pushDialog.updateOkButton()
+                                    }
+                                }
+                            }
+
+                            InsetSeparator {}
+
+                            InsetRow {
+                                title: "筛选分支"
+                                titlePixelSize: Theme.fontBody
+                                rowHeight: 44
+                                AppTextField {
+                                    id: branchSearchInput
+                                    objectName: "branchSearchInput"
+                                    Layout.preferredWidth: 240
+                                    implicitHeight: 28
+                                    font.pixelSize: Theme.fontSecondary
+                                    horizontalAlignment: Text.AlignRight
+                                    placeholderText: "输入关键词过滤"
+                                    text: pushDialog.branchSearchQuery
+                                    background: Rectangle {
+                                        radius: 6
+                                        color: branchSearchInput.activeFocus ? Theme.surfaceGrouped : "transparent"
+                                    }
+                                    onTextChanged: {
+                                        if (pushDialog.branchSearchQuery !== text) {
+                                            pushDialog.branchSearchQuery = text
+                                            pushDialog.selectedTargetBranch = ""
+                                            pushDialog.updateOkButton()
+                                        }
+                                    }
+                                }
+                            }
+
+                            InsetSeparator {}
+
+                            InsetRow {
+                                title: "目标分支"
+                                titlePixelSize: Theme.fontBody
+                                rowHeight: 44
+                                AppComboBox {
+                                    id: branchCombo
+                                    objectName: "branchCombo"
+                                    Layout.preferredWidth: 240
+                                    implicitHeight: 28
+                                    model: pushDialog.filteredBranchChoices
+                                    displayText: pushDialog.selectedTargetBranch || "选择匹配的完整分支"
+                                    font.pixelSize: Theme.fontSecondary
+                                    background: Rectangle {
+                                        radius: 6
+                                        color: branchCombo.hovered || branchCombo.popup.visible ? Theme.hoverFill : "transparent"
+                                    }
+                                    contentItem: Text {
+                                        text: branchCombo.displayText
+                                        font.pixelSize: Theme.fontSecondary
+                                        color: pushDialog.selectedTargetBranch.length > 0 ? Theme.text : Theme.tertiaryText
+                                        horizontalAlignment: Text.AlignRight
+                                        verticalAlignment: Text.AlignVCenter
+                                        elide: Text.ElideMiddle
+                                    }
+                                    onActivated: index => pushDialog.chooseBranch(index)
+                                }
+                            }
+                        }
+
+                        // Group 2: Review Metadata
+                        InsetGroup {
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+
+                            InsetRow {
+                                title: "Topic"
+                                titlePixelSize: Theme.fontBody
+                                rowHeight: 44
+                                AppTextField {
+                                    id: topicInput
+                                    objectName: "topicInput"
+                                    Layout.preferredWidth: 240
+                                    implicitHeight: 28
+                                    font.pixelSize: Theme.fontSecondary
+                                    horizontalAlignment: Text.AlignRight
+                                    placeholderText: "可选，如 bugfix-102"
+                                    text: pushDialog.currentTopic
+                                    background: Rectangle {
+                                        radius: 6
+                                        color: topicInput.activeFocus ? Theme.surfaceGrouped : "transparent"
+                                    }
+                                    onTextEdited: pushDialog.currentTopic = text.trim()
+                                }
+                            }
+
+                            InsetSeparator {}
+
+                            InsetRow {
+                                title: "评审人"
+                                titlePixelSize: Theme.fontBody
+                                rowHeight: 44
+                                AppTextField {
+                                    id: reviewersInput
+                                    objectName: "reviewersInput"
+                                    Layout.preferredWidth: 240
+                                    implicitHeight: 28
+                                    font.pixelSize: Theme.fontSecondary
+                                    horizontalAlignment: Text.AlignRight
+                                    placeholderText: "用户名或邮箱，逗号分隔"
+                                    text: pushDialog.currentReviewers
+                                    background: Rectangle {
+                                        radius: 6
+                                        color: reviewersInput.activeFocus ? Theme.surfaceGrouped : "transparent"
+                                    }
+                                    onTextEdited: pushDialog.currentReviewers = text
+                                }
+                            }
+
+                            InsetSeparator {}
+
+                            InsetRow {
+                                title: "抄送"
+                                titlePixelSize: Theme.fontBody
+                                rowHeight: 44
+                                AppTextField {
+                                    id: ccInput
+                                    objectName: "ccInput"
+                                    Layout.preferredWidth: 240
+                                    implicitHeight: 28
+                                    font.pixelSize: Theme.fontSecondary
+                                    horizontalAlignment: Text.AlignRight
+                                    placeholderText: "用户名或邮箱，逗号分隔"
+                                    text: pushDialog.currentCc
+                                    background: Rectangle {
+                                        radius: 6
+                                        color: ccInput.activeFocus ? Theme.surfaceGrouped : "transparent"
+                                    }
+                                    onTextEdited: pushDialog.currentCc = text
+                                }
+                            }
+                        }
+
+                        // Group 3: Secondary Options Entry
+                        InsetGroup {
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+
+                            InsetRow {
+                                title: "更多选项"
+                                titlePixelSize: Theme.fontBody
+                                rowHeight: 44
+                                clickable: true
+                                showChevron: true
+                                onClicked: pushStack.push(pushOptionsPage)
+
+                                Text {
+                                    visible: pushDialog.optionsError.length === 0 && pushDialog.advancedModifiedCount === 0
+                                    text: "默认配置"
+                                    color: Theme.tertiaryText
+                                    font.pixelSize: Theme.fontSecondary
+                                }
+                                Rectangle {
+                                    visible: pushDialog.optionsError.length === 0 && pushDialog.advancedModifiedCount > 0
+                                    implicitWidth: pushModLabel.implicitWidth + 14
+                                    implicitHeight: 20
+                                    radius: 10
+                                    color: Theme.accentSoft
+                                    Text {
+                                        id: pushModLabel
+                                        anchors.centerIn: parent
+                                        text: "已修改 " + pushDialog.advancedModifiedCount + " 项"
+                                        color: Theme.accent
+                                        font.pixelSize: Theme.fontCaption
+                                        font.weight: Font.Medium
+                                    }
+                                }
+                                Rectangle {
+                                    visible: pushDialog.optionsError.length > 0
+                                    implicitWidth: pushErrLabel.implicitWidth + 14
+                                    implicitHeight: 20
+                                    radius: 10
+                                    color: Theme.redSoft
+                                    Text {
+                                        id: pushErrLabel
+                                        anchors.centerIn: parent
+                                        text: "参数有误"
+                                        color: Theme.redText
+                                        font.pixelSize: Theme.fontCaption
+                                        font.weight: Font.Medium
+                                    }
+                                }
+                            }
+                        }
+
+                        // Inline caption or validation hint
+                        Text {
                             Layout.fillWidth: true
-                            model: pushDialog.filteredBranchChoices
-                            displayText: pushDialog.selectedTargetBranch || "选择匹配的完整分支"
-                            font.pixelSize: Theme.fontSecondary
-                            onActivated: index => pushDialog.chooseBranch(index)
+                            Layout.leftMargin: 24
+                            Layout.rightMargin: 24
+                            Layout.bottomMargin: 8
+                            text: pushDialog.optionsError.length > 0
+                                ? pushDialog.optionsError
+                                : (!pushDialog.branchExists
+                                    ? (pushDialog.selectedTargetBranch.trim().length === 0
+                                        ? "请从目标分支下拉中选择远端存在的完整分支。"
+                                        : "请选择远端存在的完整分支名，并确认推送远端。")
+                                    : (root.workspace && root.workspace.remoteBranchesRemote === pushDialog.currentRemote
+                                        ? "推送地址：" + (root.workspace.pushRemoteUrl || "待查询")
+                                        : "Remote 已变更，请点击右上角刷新远端分支。"))
+                            color: pushDialog.optionsError.length > 0 || !pushDialog.branchExists ? Theme.redText : Theme.tertiaryText
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.WrapAnywhere
+                        }
+                    }
+                }
+            }
+        }
+
+        Component {
+            id: pushOptionsPage
+            ColumnLayout {
+                spacing: 0
+
+                // Navigation bar
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 10
+                    Layout.rightMargin: 14
+                    Layout.topMargin: 12
+                    Layout.bottomMargin: 8
+
+                    Rectangle {
+                        implicitWidth: pushBackRow.implicitWidth + 10
+                        implicitHeight: 28
+                        radius: 6
+                        color: pushBackMouse.containsMouse ? Theme.hoverFill : "transparent"
+                        RowLayout {
+                            id: pushBackRow
+                            anchors.centerIn: parent
+                            spacing: 2
+                            Icon { name: "chevron-left"; size: 16; color: Theme.accent }
+                            Text { text: "返回"; color: Theme.accent; font.pixelSize: Theme.fontSecondary; font.weight: Font.Medium }
+                        }
+                        MouseArea {
+                            id: pushBackMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: pushStack.pop()
                         }
                     }
 
                     Text {
-                        text: "Topic（可选）："
-                        color: Theme.tertiaryText
-                        font.pixelSize: Theme.fontSecondary
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    AppTextField {
-                        id: topicInput
-                        objectName: "topicInput"
                         Layout.fillWidth: true
-                        font.pixelSize: Theme.fontSecondary
-                        placeholderText: "Gerrit Topic，例如 bugfix-102"
-                        onTextChanged: pushDialog.currentTopic = text.trim()
+                        text: "更多选项"
+                        horizontalAlignment: Text.AlignHCenter
+                        color: Theme.text
+                        font.pixelSize: Theme.fontBody
+                        font.weight: Font.DemiBold
                     }
 
-                    Text {
-                        text: "评审人（可选）："
-                        color: Theme.tertiaryText
-                        font.pixelSize: Theme.fontSecondary
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    AppTextField {
-                        id: reviewersInput
-                        objectName: "reviewersInput"
-                        Layout.fillWidth: true
-                        font.pixelSize: Theme.fontSecondary
-                        placeholderText: "用户名或邮箱，多个用逗号分隔"
-                        onTextChanged: pushDialog.currentReviewers = text
-                    }
-
-                    Text {
-                        text: "抄送（可选）："
-                        color: Theme.tertiaryText
-                        font.pixelSize: Theme.fontSecondary
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    AppTextField {
-                        id: ccInput
-                        objectName: "ccInput"
-                        Layout.fillWidth: true
-                        font.pixelSize: Theme.fontSecondary
-                        placeholderText: "用户名或邮箱，多个用逗号分隔"
-                        onTextChanged: pushDialog.currentCc = text
-                    }
-
-                    Text {
-                        text: "Gerrit 服务器："
-                        color: Theme.tertiaryText
-                        font.pixelSize: Theme.fontSecondary
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    Text {
-                        text: root.workspace && root.workspace.gerritHost.length > 0
-                            ? (root.workspace.gerritUser + "@" + root.workspace.gerritHost + ":" + root.workspace.gerritPort)
-                            : "（使用 Remote 默认配置）"
-                        color: Theme.secondaryText
-                        font.pixelSize: Theme.fontSecondary
-                        Layout.fillWidth: true
+                    Rectangle {
+                        implicitWidth: 44
+                        implicitHeight: 28
+                        radius: 6
+                        color: pushResetMouse.containsMouse && pushResetMouse.enabled ? Theme.hoverFill : "transparent"
+                        Text {
+                            anchors.centerIn: parent
+                            text: "重置"
+                            color: pushDialog.advancedModifiedCount > 0 ? Theme.accent : Theme.quaternaryText
+                            font.pixelSize: Theme.fontSecondary
+                        }
+                        MouseArea {
+                            id: pushResetMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            enabled: pushDialog.advancedModifiedCount > 0
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: pushDialog.resetAdvancedOptions()
+                        }
                     }
                 }
 
-                PrimaryButton {
-                    text: pushDialog.showAdvanced ? "收起更多选项" : "更多选项（WIP / 私有 / Hashtag / 补丁集说明）"
-                    kind: "plain"
-                    compact: true
-                    iconName: pushDialog.showAdvanced ? "chevron-up" : "chevron-down"
-                    onClicked: pushDialog.showAdvanced = !pushDialog.showAdvanced
-                }
-
-                GridLayout {
-                    visible: pushDialog.showAdvanced
+                ScrollView {
+                    id: pushOptScroll
                     Layout.fillWidth: true
-                    columns: 2
-                    rowSpacing: 10
-                    columnSpacing: 12
+                    Layout.fillHeight: true
+                    clip: true
+                    contentWidth: availableWidth
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                    ScrollBar.vertical: RightScrollBar { }
 
-                    Text {
-                        text: "评审状态："
-                        color: Theme.tertiaryText
-                        font.pixelSize: Theme.fontSecondary
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    SegmentedControl {
-                        compact: true
-                        model: ["保持不变", "标记 WIP", "标记可评审"]
-                        currentIndex: pushDialog.workState
-                        onActivated: index => pushDialog.workState = index
-                    }
+                    ColumnLayout {
+                        width: pushOptScroll.availableWidth
+                        spacing: 14
 
-                    Text {
-                        text: "可见性："
-                        color: Theme.tertiaryText
-                        font.pixelSize: Theme.fontSecondary
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    FlatCheckBox {
-                        text: "设为私有 Change（仅自己和评审人可见）"
-                        controlled: true
-                        checked: pushDialog.privateChange
-                        onToggled: checked => pushDialog.privateChange = checked
-                    }
+                        InsetGroup {
+                            title: "评审状态与可见性"
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+                            Layout.topMargin: 4
 
-                    Text {
-                        text: "Hashtag："
-                        color: Theme.tertiaryText
-                        font.pixelSize: Theme.fontSecondary
-                        Layout.alignment: Qt.AlignVCenter
-                    }
-                    AppTextField {
-                        id: hashtagsInput
-                        objectName: "hashtagsInput"
-                        Layout.fillWidth: true
-                        font.pixelSize: Theme.fontSecondary
-                        placeholderText: "多个用逗号分隔，例如 hotfix, v2.1"
-                        onTextChanged: pushDialog.currentHashtags = text
-                    }
+                            InsetRow {
+                                title: "评审状态"
+                                SegmentedControl {
+                                    compact: true
+                                    segmentPadding: 9
+                                    model: ["保持不变", "WIP", "可评审"]
+                                    currentIndex: pushDialog.workState
+                                    onActivated: index => pushDialog.workState = index
+                                }
+                            }
 
-                    Text {
-                        text: "补丁集说明："
-                        color: Theme.tertiaryText
-                        font.pixelSize: Theme.fontSecondary
-                        Layout.alignment: Qt.AlignVCenter
+                            InsetSeparator {}
+
+                            InsetRow {
+                                title: "私有 Change"
+                                subtitle: "仅自己与评审人可见"
+                                IosToggle {
+                                    checked: pushDialog.privateChange
+                                    onToggled: value => pushDialog.privateChange = value
+                                }
+                            }
+                        }
+
+                        InsetGroup {
+                            title: "附加信息"
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+
+                            InsetRow {
+                                title: "Hashtag"
+                                AppTextField {
+                                    id: hashtagsInput
+                                    objectName: "hashtagsInput"
+                                    Layout.preferredWidth: 230
+                                    implicitHeight: 28
+                                    font.pixelSize: Theme.fontSecondary
+                                    horizontalAlignment: Text.AlignRight
+                                    placeholderText: "多个逗号分隔"
+                                    text: pushDialog.currentHashtags
+                                    background: Rectangle {
+                                        radius: 6
+                                        color: hashtagsInput.activeFocus ? Theme.surfaceGrouped : "transparent"
+                                    }
+                                    onTextEdited: pushDialog.currentHashtags = text
+                                }
+                            }
+
+                            InsetSeparator {}
+
+                            InsetRow {
+                                title: "补丁集说明"
+                                AppTextField {
+                                    id: messageInput
+                                    objectName: "patchsetMessageInput"
+                                    Layout.preferredWidth: 230
+                                    implicitHeight: 28
+                                    font.pixelSize: Theme.fontSecondary
+                                    horizontalAlignment: Text.AlignRight
+                                    placeholderText: "显示在评审记录中"
+                                    text: pushDialog.patchsetMessage
+                                    background: Rectangle {
+                                        radius: 6
+                                        color: messageInput.activeFocus ? Theme.surfaceGrouped : "transparent"
+                                    }
+                                    onTextEdited: pushDialog.patchsetMessage = text
+                                }
+                            }
+                        }
+
+                        InsetGroup {
+                            title: "连接信息"
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+                            Layout.bottomMargin: 14
+
+                            InsetRow {
+                                title: "当前仓库"
+                                Text {
+                                    text: root.workspace ? root.workspace.selectedName : ""
+                                    color: Theme.secondaryText
+                                    font.pixelSize: Theme.fontSecondary
+                                    elide: Text.ElideMiddle
+                                    Layout.maximumWidth: 240
+                                }
+                            }
+                            InsetSeparator {}
+                            InsetRow {
+                                title: "本地分支"
+                                Text {
+                                    text: root.workspace ? root.workspace.selectedBranch : ""
+                                    color: Theme.secondaryText
+                                    font.pixelSize: Theme.fontSecondary
+                                    elide: Text.ElideMiddle
+                                    Layout.maximumWidth: 240
+                                }
+                            }
+                            InsetSeparator {}
+                            InsetRow {
+                                title: "Gerrit 服务器"
+                                Text {
+                                    text: root.workspace && root.workspace.gerritHost.length > 0
+                                        ? (root.workspace.gerritUser + "@" + root.workspace.gerritHost + ":" + root.workspace.gerritPort)
+                                        : "Remote 默认配置"
+                                    color: Theme.secondaryText
+                                    font.pixelSize: Theme.fontSecondary
+                                    elide: Text.ElideMiddle
+                                    Layout.maximumWidth: 240
+                                }
+                            }
+                        }
                     }
-                    AppTextField {
-                        id: messageInput
-                        objectName: "patchsetMessageInput"
-                        Layout.fillWidth: true
-                        font.pixelSize: Theme.fontSecondary
-                        placeholderText: "显示在 Gerrit 评审记录中，例如“按评审意见修改”"
-                        onTextChanged: pushDialog.patchsetMessage = text
-                    }
-                }
-
-                Text {
-                    visible: pushDialog.optionsError.length > 0
-                    text: pushDialog.optionsError
-                    color: Theme.red
-                    font.pixelSize: Theme.fontSecondary
-                    wrapMode: Text.Wrap
-                    Layout.fillWidth: true
-                }
-
-                Text {
-                    visible: !pushDialog.canPush && pushDialog.optionsError.length === 0
-                    text: pushDialog.selectedTargetBranch.trim().length === 0
-                        ? "请输入关键词并从远端目标分支中选择。"
-                        : "请选择远端存在的完整分支名，并确认推送远端。"
-                    color: Theme.red
-                    font.pixelSize: Theme.fontSecondary
-                    font.bold: true
-                }
-
-                Text {
-                    text: "上传后会在 Gerrit 中创建或更新 Change；目标分支、Topic、评审人与抄送会自动保存供下次使用。"
-                    color: Theme.tertiaryText
-                    font.pixelSize: Theme.fontCaption
-                    wrapMode: Text.Wrap
-                    Layout.fillWidth: true
                 }
             }
         }

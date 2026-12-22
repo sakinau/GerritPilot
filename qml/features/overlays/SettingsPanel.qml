@@ -16,25 +16,18 @@ Popup {
     parent: Overlay.overlay
     x: parent ? Math.round((parent.width - width) / 2) : 0
     y: parent ? Math.round((parent.height - height) / 2) : 0
-    width: Math.min(640, parent ? parent.width - 36 : root.hostWidth - 36)
-    height: Math.min(780, parent ? parent.height - 36 : root.hostHeight - 36)
+    width: Math.min(600, parent ? parent.width - 36 : root.hostWidth - 36)
+    height: Math.min(760, parent ? parent.height - 36 : root.hostHeight - 36)
     modal: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     padding: 0
-    background: FloatingSurface {
+    background: Rectangle {
         radius: Theme.radiusXLarge
         color: Theme.surfaceGrouped
-        elevation: 10
+        border.width: 1
+        border.color: Theme.separatorSoft
     }
     Overlay.modal: Rectangle { color: Theme.scrim }
-
-    component SettingRow: RowLayout {
-        property alias label: rowLabel.text
-        Layout.fillWidth: true
-        spacing: 10
-        Text { id: rowLabel; color: Theme.text; font.pixelSize: Theme.fontBody; Layout.fillWidth: true }
-    }
-    component Hairline: Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.separatorSoft }
 
     contentItem: ColumnLayout {
         spacing: 0
@@ -46,20 +39,20 @@ Popup {
             Layout.bottomMargin: 12
             spacing: 10
             Rectangle {
-                Layout.preferredWidth: 30
-                Layout.preferredHeight: 30
-                radius: 8
+                Layout.preferredWidth: 28
+                Layout.preferredHeight: 28
+                radius: 7
                 color: "#8E8E93"
-                Icon { anchors.centerIn: parent; name: "settings"; size: 18; strokeWidth: 1.8; color: Theme.textOnAccent }
+                Icon { anchors.centerIn: parent; name: "settings"; size: 16; strokeWidth: 1.8; color: Theme.textOnAccent }
             }
-            Text { text: "设置"; color: Theme.text; font.pixelSize: Theme.fontTitle; font.weight: Font.Bold; Layout.fillWidth: true }
+            Text { text: "设置"; color: Theme.text; font.pixelSize: Theme.fontHeading; font.weight: Font.DemiBold; Layout.fillWidth: true }
             IconButton { iconName: "x"; toolTip: "关闭"; onClicked: root.close() }
         }
         ScrollView {
             id: repositorySettingsScroll
             enabled: !root.workspace.busy && (!root.projectManager || !root.projectManager.busy)
-            Layout.leftMargin: 20
-            Layout.rightMargin: 20
+            Layout.leftMargin: 16
+            Layout.rightMargin: 16
             Layout.bottomMargin: 16
             contentWidth: availableWidth
             Layout.fillWidth: true
@@ -68,136 +61,208 @@ Popup {
             ScrollBar.vertical: RightScrollBar { }
             ColumnLayout {
                 width: repositorySettingsScroll.availableWidth
-                spacing: 18
+                spacing: 14
 
-                SettingsGroup {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    title: "显示"
-                    footnote: "界面缩放重启应用后生效；桌面环境指定的缩放比例优先。"
-                    SettingRow {
-                        label: "界面缩放"
-                        AppSpinBox {
-                            objectName: "uiScaleSetting"
-                            from: 80; to: 200; stepSize: 10
-                            suffix: "%"
-                            value: Theme.uiScalePercent
-                            onValueModified: Theme.uiScalePercent = value
-                        }
-                    }
-                    Hairline { }
-                    SettingRow {
-                        label: "代码字号"
-                        AppSpinBox {
-                            objectName: "codeFontSizeSetting"
-                            from: 8; to: 22
-                            suffix: " pt"
-                            value: Theme.codeFontPointSize
-                            onValueModified: Theme.codeFontPointSize = value
-                        }
-                    }
-                }
-
-                SettingsGroup {
-                    Layout.fillWidth: true
-                    title: "项目与提交"
-                    footnote: "普通 Git 仓库可关闭 Hook 检查；仅影响本地提交检查，不禁用 Git 自身的 Hook。Gerrit 推送仍会检查 Change-Id。"
-                    Text { text: "项目路径"; color: Theme.secondaryText; font.pixelSize: Theme.fontCaption }
-                    AppTextField { font.pixelSize: Theme.fontBody; Layout.fillWidth: true; text: root.workspace.workspacePath; readOnly: true; placeholderText: "请通过添加项目导入" }
-                    Hairline { }
-                    FlatCheckBox {
-                        text: "当前仓库提交时检查 Gerrit Change-Id Hook"
-                        checked: root.workspace ? root.workspace.requireChangeIdHook : true
-                        enabled: root.workspace && root.workspace.selectedPath.length > 0
-                        onToggled: root.workspace.requireChangeIdHook = checked
-                    }
-                    Hairline { }
-                    PrimaryButton {
-                        Layout.fillWidth: true
-                        kind: "tinted"
-                        iconName: "refresh"
-                        text: "重新载入项目仓库"
-                        enabled: root.workspace.workspacePath.length > 0
-                        onClicked: { root.workspace.scanWorkspace(); root.close() }
-                    }
-                }
-
-                SettingsGroup {
-                    Layout.fillWidth: true
-                    title: "Gerrit SSH"
-                    footnote: root.projectManager && root.projectManager.sshConfigExists
-                        ? "本机 SSH 配置文件已存在；请检查 Gerrit 主机、账号与密钥是否正确。"
-                        : "尚无 SSH 配置文件；点击按钮后会安全创建并打开。"
-                    SettingRow {
-                        label: "SSH 配置文件"
-                        PrimaryButton {
-                            text: "打开 ~/.ssh/config"
-                            kind: "gray"
-                            compact: true
-                            iconName: "arrow-up-right"
-                            enabled: root.projectManager && !root.projectManager.busy
-                            onClicked: root.projectManager.openSshConfig()
-                        }
-                    }
-                }
-
-                SettingsGroup {
-                    Layout.fillWidth: true
-                    title: "AI 提交说明（兼容 OpenAI 风格接口）"
-                    footnote: "生成时会将所选范围的代码差异发送至配置的 API；请确认有权发送。未配置时不生成。测试连接不上传代码。不记住密钥时可每次输入或使用 GERRITPILOT_AI_API_KEY 环境变量。"
-                    AppTextField { id: aiEndpointField; font.pixelSize: Theme.fontBody
-                        Layout.fillWidth: true
-                        text: (root.workspace && root.workspace.commitAi && root.workspace.commitAi.apiEndpoint) ? root.workspace.commitAi.apiEndpoint : ""
-                        placeholderText: "Base URL 或完整 /chat/completions 地址"
-                        onEditingFinished: {
-                            if (root.workspace && root.workspace.commitAi)
-                                root.workspace.commitAi.apiEndpoint = text.trim()
-                        }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        AppTextField { id: aiKeyField; font.pixelSize: Theme.fontBody
-                            Layout.fillWidth: true
-                            echoMode: TextInput.Password
-                            text: (root.workspace && root.workspace.commitAi && root.workspace.commitAi.apiKey) ? root.workspace.commitAi.apiKey : ""
-                            placeholderText: "API Key (如 sk-...)"
-                            onEditingFinished: {
-                                if (root.workspace && root.workspace.commitAi)
-                                    root.workspace.commitAi.apiKey = text.trim()
+                    spacing: 6
+                    InsetGroup {
+                        title: "显示"
+                        InsetRow {
+                            title: "界面缩放"
+                            titlePixelSize: Theme.fontBody
+                            rowHeight: 46
+                            AppSpinBox {
+                                objectName: "uiScaleSetting"
+                                from: 80; to: 200; stepSize: 10
+                                suffix: "%"
+                                value: Theme.uiScalePercent
+                                onValueModified: Theme.uiScalePercent = value
                             }
                         }
-                        AppTextField { id: aiModelField; font.pixelSize: Theme.fontBody
-                            Layout.preferredWidth: 160
-                            text: (root.workspace && root.workspace.commitAi && root.workspace.commitAi.modelName) ? root.workspace.commitAi.modelName : ""
-                            placeholderText: "模型名称"
-                            onEditingFinished: {
-                                if (root.workspace && root.workspace.commitAi)
-                                    root.workspace.commitAi.modelName = text.trim()
+                        InsetSeparator {}
+                        InsetRow {
+                            title: "代码字号"
+                            titlePixelSize: Theme.fontBody
+                            rowHeight: 46
+                            AppSpinBox {
+                                objectName: "codeFontSizeSetting"
+                                from: 8; to: 22
+                                suffix: " pt"
+                                value: Theme.codeFontPointSize
+                                onValueModified: Theme.codeFontPointSize = value
                             }
                         }
                     }
                     Text {
                         Layout.fillWidth: true
-                        text: "smart-commit v2.0：问题单 m- / 需求单 r-，单号须为 10 位且不能全为 0；修复提交必须双关联需求单。"
-                        color: Theme.secondaryText
-                        font.pixelSize: Theme.fontSecondary
+                        Layout.leftMargin: 10
+                        Layout.rightMargin: 10
+                        text: "界面缩放重启应用后生效；桌面环境指定的缩放比例优先。"
+                        color: Theme.tertiaryText
+                        font.pixelSize: Theme.fontCaption
                         wrapMode: Text.Wrap
                     }
-                    FlatCheckBox {
-                        text: "记住 API Key（明文保存在本机设置中）"
-                        checked: root.workspace && root.workspace.commitAi ? root.workspace.commitAi.rememberApiKey : false
-                        onToggled: if (root.workspace && root.workspace.commitAi) root.workspace.commitAi.rememberApiKey = checked
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    InsetGroup {
+                        title: "项目与提交"
+                        InsetRow {
+                            title: "项目路径"
+                            subtitle: root.workspace.workspacePath.length > 0 ? root.workspace.workspacePath : "请通过添加项目导入"
+                            monoSubtitle: root.workspace.workspacePath.length > 0
+                            rowHeight: 54
+                        }
+                        InsetSeparator {}
+                        InsetRow {
+                            title: "提交时检查 Change-Id Hook"
+                            subtitle: "仅影响当前仓库本地提交检查"
+                            enabled: root.workspace && root.workspace.selectedPath.length > 0
+                            IosToggle {
+                                checked: root.workspace ? root.workspace.requireChangeIdHook : true
+                                onToggled: value => {
+                                    if (root.workspace) root.workspace.requireChangeIdHook = value
+                                }
+                            }
+                        }
+                        InsetSeparator {}
+                        InsetRow {
+                            title: "重新载入项目仓库"
+                            titleColor: Theme.accent
+                            clickable: true
+                            showChevron: true
+                            enabled: root.workspace.workspacePath.length > 0
+                            onClicked: { root.workspace.scanWorkspace(); root.close() }
+                        }
                     }
-                    Hairline { }
-                    RowLayout {
+                    Text {
                         Layout.fillWidth: true
-                        spacing: 10
-                        PrimaryButton {
-                            text: root.workspace && root.workspace.commitAi && root.workspace.commitAi.testBusy
-                                ? "正在测试…" : "测试连接"
-                            kind: "gray"
-                            compact: true
-                            iconName: "link"
+                        Layout.leftMargin: 10
+                        Layout.rightMargin: 10
+                        text: "普通 Git 仓库可关闭 Hook 检查，不禁用 Git 自身的 Hook；Gerrit 推送仍会检查 Change-Id。"
+                        color: Theme.tertiaryText
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    InsetGroup {
+                        title: "Gerrit SSH"
+                        InsetRow {
+                            title: "SSH 配置文件"
+                            subtitle: "~/.ssh/config"
+                            monoSubtitle: true
+                            clickable: true
+                            showChevron: true
+                            enabled: root.projectManager && !root.projectManager.busy
+                            onClicked: root.projectManager.openSshConfig()
+                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 10
+                        Layout.rightMargin: 10
+                        text: root.projectManager && root.projectManager.sshConfigExists
+                            ? "本机 SSH 配置文件已存在；请检查 Gerrit 主机、账号与密钥是否正确。"
+                            : "尚无 SSH 配置文件；点击后将安全创建并打开。"
+                        color: Theme.tertiaryText
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 6
+                    InsetGroup {
+                        title: "AI 提交说明（兼容 OpenAI 风格接口）"
+                        InsetRow {
+                            title: "API 地址"
+                            AppTextField {
+                                id: aiEndpointField
+                                Layout.preferredWidth: 340
+                                implicitHeight: 28
+                                font.pixelSize: Theme.fontSecondary
+                                horizontalAlignment: Text.AlignRight
+                                text: (root.workspace && root.workspace.commitAi && root.workspace.commitAi.apiEndpoint) ? root.workspace.commitAi.apiEndpoint : ""
+                                placeholderText: "Base URL 或完整 /chat/completions 地址"
+                                background: Rectangle {
+                                    radius: 6
+                                    color: aiEndpointField.activeFocus ? Theme.surfaceGrouped : "transparent"
+                                }
+                                onEditingFinished: {
+                                    if (root.workspace && root.workspace.commitAi)
+                                        root.workspace.commitAi.apiEndpoint = text.trim()
+                                }
+                            }
+                        }
+                        InsetSeparator {}
+                        InsetRow {
+                            title: "API Key"
+                            AppTextField {
+                                id: aiKeyField
+                                Layout.preferredWidth: 340
+                                implicitHeight: 28
+                                font.pixelSize: Theme.fontSecondary
+                                horizontalAlignment: Text.AlignRight
+                                echoMode: TextInput.Password
+                                text: (root.workspace && root.workspace.commitAi && root.workspace.commitAi.apiKey) ? root.workspace.commitAi.apiKey : ""
+                                placeholderText: "如 sk-..."
+                                background: Rectangle {
+                                    radius: 6
+                                    color: aiKeyField.activeFocus ? Theme.surfaceGrouped : "transparent"
+                                }
+                                onEditingFinished: {
+                                    if (root.workspace && root.workspace.commitAi)
+                                        root.workspace.commitAi.apiKey = text.trim()
+                                }
+                            }
+                        }
+                        InsetSeparator {}
+                        InsetRow {
+                            title: "模型名称"
+                            AppTextField {
+                                id: aiModelField
+                                Layout.preferredWidth: 260
+                                implicitHeight: 28
+                                font.pixelSize: Theme.fontSecondary
+                                horizontalAlignment: Text.AlignRight
+                                text: (root.workspace && root.workspace.commitAi && root.workspace.commitAi.modelName) ? root.workspace.commitAi.modelName : ""
+                                placeholderText: "例如 gpt-4o-mini"
+                                background: Rectangle {
+                                    radius: 6
+                                    color: aiModelField.activeFocus ? Theme.surfaceGrouped : "transparent"
+                                }
+                                onEditingFinished: {
+                                    if (root.workspace && root.workspace.commitAi)
+                                        root.workspace.commitAi.modelName = text.trim()
+                                }
+                            }
+                        }
+                        InsetSeparator {}
+                        InsetRow {
+                            title: "记住 API Key"
+                            subtitle: "明文保存在本机设置中"
+                            IosToggle {
+                                checked: root.workspace && root.workspace.commitAi ? root.workspace.commitAi.rememberApiKey : false
+                                onToggled: value => {
+                                    if (root.workspace && root.workspace.commitAi) root.workspace.commitAi.rememberApiKey = value
+                                }
+                            }
+                        }
+                        InsetSeparator {}
+                        InsetRow {
+                            title: root.workspace && root.workspace.commitAi && root.workspace.commitAi.testBusy
+                                ? "正在测试连接…" : "测试连接"
+                            titleColor: Theme.accent
+                            subtitle: root.workspace && root.workspace.commitAi ? root.workspace.commitAi.testResult : ""
+                            clickable: true
                             enabled: root.workspace && root.workspace.commitAi && !root.workspace.commitAi.testBusy
                             onClicked: {
                                 const ai = root.workspace.commitAi
@@ -206,42 +271,42 @@ Popup {
                                 ai.modelName = aiModelField.text.trim()
                                 ai.testConnection()
                             }
+                            Icon { name: "link"; size: 14; color: Theme.accent }
                         }
-                        Text {
-                            Layout.fillWidth: true
-                            text: root.workspace && root.workspace.commitAi ? root.workspace.commitAi.testResult : ""
-                            color: text.startsWith("连接成功") ? Theme.greenText : Theme.secondaryText
-                            font.pixelSize: Theme.fontCaption
-                            wrapMode: Text.Wrap
-                        }
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 10
+                        Layout.rightMargin: 10
+                        text: "生成时会将所选范围的代码差异发送至配置的 API；测试连接不上传代码。不记住密钥时可使用 GERRITPILOT_AI_API_KEY 环境变量。smart-commit v2.0：问题单 m- / 需求单 r- 须为 10 位。"
+                        color: Theme.tertiaryText
+                        font.pixelSize: Theme.fontCaption
+                        wrapMode: Text.Wrap
                     }
                 }
 
-                SettingsGroup {
+                InsetGroup {
                     visible: root.workspace.ignoredRepositories.length > 0
-                    Layout.fillWidth: true
                     title: "已隐藏仓库"
                     Repeater {
                         model: root.workspace.ignoredRepositories
-                        delegate: RowLayout {
-                            id: hiddenRepositoryRow
+                        delegate: ColumnLayout {
+                            id: hiddenRepositoryItem
+                            required property int index
                             required property string modelData
-                            readonly property string repositoryPath: modelData
                             Layout.fillWidth: true
-                            spacing: 8
-                            Icon { name: "eye-off"; size: 14; color: Theme.tertiaryText }
-                            Text {
-                                text: hiddenRepositoryRow.repositoryPath
-                                color: Theme.text
-                                font.pixelSize: Theme.fontSecondary
-                                elide: Text.ElideMiddle
-                                Layout.fillWidth: true
-                            }
-                            PrimaryButton {
-                                text: "恢复"
-                                kind: "plain"
-                                compact: true
-                                onClicked: root.workspace.setRepositoryIgnored(hiddenRepositoryRow.repositoryPath, false)
+                            spacing: 0
+                            InsetSeparator { visible: hiddenRepositoryItem.index > 0 }
+                            InsetRow {
+                                title: hiddenRepositoryItem.modelData
+                                monoSubtitle: false
+                                rowHeight: 42
+                                PrimaryButton {
+                                    text: "恢复"
+                                    kind: "plain"
+                                    compact: true
+                                    onClicked: root.workspace.setRepositoryIgnored(hiddenRepositoryItem.modelData, false)
+                                }
                             }
                         }
                     }
