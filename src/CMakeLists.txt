@@ -103,6 +103,10 @@ set(GERRITPILOT_QML_FILES
     ../qml/components/Icon.qml
     ../qml/components/Icons.js
     ../qml/components/IconButton.qml
+    ../qml/components/InsetGroup.qml
+    ../qml/components/InsetRow.qml
+    ../qml/components/InsetSeparator.qml
+    ../qml/components/IosToggle.qml
     ../qml/components/PrimaryButton.qml
     ../qml/components/CherryPickSkipAction.qml
     ../qml/components/RightScrollBar.qml

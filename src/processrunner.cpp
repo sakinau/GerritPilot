@@ -32,7 +32,8 @@ ProcessRunner::ProcessRunner(QObject *parent) : QObject(parent)
     env.insert(QStringLiteral("GIT_EDITOR"), QStringLiteral("true"));
     // Rewrites pass their todo editor with -c sequence.editor; an inherited override would win over it.
     env.remove(QStringLiteral("GIT_SEQUENCE_EDITOR"));
-    m_process.setProcessEnvironment(env);
+    m_baseEnvironment = env;
+    m_process.setProcessEnvironment(m_baseEnvironment);
 #ifdef Q_OS_UNIX
     m_process.setUnixProcessParameters(QProcess::UnixProcessFlag::CreateNewSession);
 #endif
@@ -78,7 +79,8 @@ ProcessRunner::ProcessRunner(QObject *parent) : QObject(parent)
 
 bool ProcessRunner::start(const QString &program, const QStringList &arguments, const QString &directory,
                           int timeoutMilliseconds, const QByteArray &standardInput,
-                          int maxCapturedBytes, int maxOutputPrefixBytes)
+                          int maxCapturedBytes, int maxOutputPrefixBytes,
+                          const QMap<QString, QString> &environmentOverrides)
 {
     if (m_running) return false;
     m_output.clear();
@@ -89,6 +91,14 @@ bool ProcessRunner::start(const QString &program, const QStringList &arguments, 
     m_cancelRequested = false;
     if (timeoutMilliseconds > 0) m_deadline.start(timeoutMilliseconds);
     else m_deadline.stop();
+    if (environmentOverrides.isEmpty()) {
+        m_process.setProcessEnvironment(m_baseEnvironment);
+    } else {
+        QProcessEnvironment env = m_baseEnvironment;
+        for (auto it = environmentOverrides.cbegin(); it != environmentOverrides.cend(); ++it)
+            env.insert(it.key(), it.value());
+        m_process.setProcessEnvironment(env);
+    }
     m_process.setWorkingDirectory(directory);
     m_process.start(program, arguments);
     if (!standardInput.isEmpty()) {

@@ -3,6 +3,7 @@
 #include "processrunner.h"
 #include "taskreporter.h"
 #include <QElapsedTimer>
+#include <QMap>
 #include <QTimer>
 #include <QProcess>
 #include <QQueue>
@@ -143,6 +144,7 @@ struct GitCommand {
     QStringList affectedRepositories;
     int timeoutMilliseconds = 0;
     QByteArray standardInput;
+    QMap<QString, QString> environment;
 };
 
 struct GitCommandResult {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QMap>
 #include <QObject>
 #include <QProcess>
 #include <QTimer>
@@ -15,7 +16,8 @@ public:
     // maxCapturedBytes retains a diagnostic tail for other commands and stderr.
     bool start(const QString &program, const QStringList &arguments, const QString &directory,
                int timeoutMilliseconds = 0, const QByteArray &standardInput = {},
-               int maxCapturedBytes = 0, int maxOutputPrefixBytes = 0);
+               int maxCapturedBytes = 0, int maxOutputPrefixBytes = 0,
+               const QMap<QString, QString> &environmentOverrides = {});
     void cancel();
 
 signals:
@@ -27,6 +29,7 @@ signals:
 private:
     void drainOutput();
     QProcess m_process;
+    QProcessEnvironment m_baseEnvironment;
     QTimer m_deadline;
     QByteArray m_output;
     QByteArray m_errors;

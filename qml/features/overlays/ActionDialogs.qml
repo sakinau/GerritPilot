@@ -18,21 +18,95 @@ Item {
     AppDialog {
         id: syncDialog
         objectName: "syncDialog"
-        preferredWidth: 520
-        title: "拉取代码"
+        preferredWidth: 460
+        title: ""
+        header: Item { implicitHeight: 0 }
+        padding: 0
+        topPadding: 0
+        bottomPadding: 0
+        leftPadding: 0
+        rightPadding: 0
+        spacing: 0
         standardButtons: Dialog.Cancel | Dialog.Ok
+
+        background: Rectangle {
+            radius: Theme.radiusXLarge
+            color: Theme.surfaceGrouped
+            border.width: 1
+            border.color: Theme.separatorSoft
+        }
+
         property int syncScope: 0
-        property int syncMethod: 0 // 0: Git fast-forward pull; 1: selected Repo projects from local Manifest
+        property int syncMethod: 0 // 0: Git pull; 1: Repo sync from local Manifest
+        property int repoPreset: 0 // 0: safe, 1: fast (-j4), 2: network-only
+        property bool commandExpanded: false
+
+        property bool skipSelfUpdate: true
+        property bool noRepoVerify: true
+        property bool noManifestUpdate: true
+        property bool currentBranch: true
+        property bool noTags: true
+        property bool noCloneBundle: true
+        property bool failFast: false
+        property bool forceSync: false
+        property int syncJobs: 1
+        property int repoSyncMode: 0 // 0: normal, 1: detach, 2: network-only, 3: local-only
+
+        readonly property bool skipUpdateAndVerify: skipSelfUpdate && noRepoVerify
+        readonly property bool skipTagsAndBundle: noTags && noCloneBundle
+
+        readonly property var repoSyncOptions: ({
+            skipSelfUpdate: skipSelfUpdate,
+            noRepoVerify: noRepoVerify,
+            noManifestUpdate: noManifestUpdate,
+            currentBranch: currentBranch,
+            noTags: noTags,
+            noCloneBundle: noCloneBundle,
+            failFast: failFast,
+            forceSync: forceSync,
+            jobs: syncJobs,
+            mode: repoSyncMode
+        })
+
         readonly property int checkedCount: root.workspace ? (typeof root.workspace.selectedCount !== "undefined" ? root.workspace.selectedCount : (typeof root.workspace.checkedRepositoryCount === "function" ? root.workspace.checkedRepositoryCount() : 0)) : 0
         readonly property int totalCount: root.workspace ? (typeof root.workspace.repositoryCount !== "undefined" ? root.workspace.repositoryCount : (typeof root.workspace.totalRepositoryCount === "function" ? root.workspace.totalRepositoryCount() : 0)) : 0
         readonly property bool hasActiveRepo: root.workspace && root.workspace.selectedPath && root.workspace.selectedPath.length > 0
+        property var footerButtonBox: null
         readonly property bool repoAvailable: root.workspace && root.workspace.isRepoWorkspace
         readonly property bool initializedOnly: repoAvailable && (totalCount === 0
             || (totalCount === 1 && root.workspace.selectedPath === ".repo/manifests"))
+
+        function presetDefaults(preset) {
+            if (preset === 1) {
+                return { skipSelfUpdate: true, noRepoVerify: true, noManifestUpdate: true, currentBranch: true,
+                    noTags: true, noCloneBundle: true, failFast: false, forceSync: false, jobs: 4, mode: 0 }
+            }
+            if (preset === 2) {
+                return { skipSelfUpdate: true, noRepoVerify: true, noManifestUpdate: true, currentBranch: true,
+                    noTags: true, noCloneBundle: true, failFast: false, forceSync: false, jobs: 4, mode: 2 }
+            }
+            return { skipSelfUpdate: true, noRepoVerify: true, noManifestUpdate: true, currentBranch: true,
+                noTags: true, noCloneBundle: true, failFast: false, forceSync: false, jobs: 1, mode: 0 }
+        }
+
+        readonly property int modifiedCount: {
+            const base = presetDefaults(repoPreset)
+            let count = 0
+            if (skipUpdateAndVerify !== (base.skipSelfUpdate && base.noRepoVerify)) count++
+            if (noManifestUpdate !== base.noManifestUpdate) count++
+            if (currentBranch !== base.currentBranch) count++
+            if (skipTagsAndBundle !== (base.noTags && base.noCloneBundle)) count++
+            if (failFast !== base.failFast) count++
+            if (syncJobs !== base.jobs) count++
+            if (repoSyncMode !== base.mode) count++
+            if (forceSync) count++
+            return count
+        }
+
         readonly property string previewCommand: {
             if (!root.workspace) return "未选择任何仓库"
             if (syncMethod === 1 && typeof root.workspace.syncPreview === "function")
-                return root.workspace.syncPreview(syncScope, 1)
+                return root.workspace.syncPreview(syncScope, 1, repoSyncOptions)
             const pullCommand = root.workspace.pullRebase ? "pull --rebase" : "pull --ff-only"
             if (syncScope === 0) {
                 if (!hasActiveRepo) return "未选择任何仓库"
@@ -49,6 +123,31 @@ Item {
             }
             return "未选择任何仓库"
         }
+
+        readonly property string strategySummary: {
+            if (syncMethod === 0) {
+                return root.workspace && root.workspace.pullRebase
+                    ? "拉取上游分支并将本地提交变基到最新代码之后（保留 Change-Id）。"
+                    : "仅执行快进（fast-forward）拉取，不创建合并提交。"
+            }
+            if (repoPreset === 1)
+                return "启用 4 线程并发同步并跳过 repo 自更新与校验，适合内网大仓库。"
+            if (repoPreset === 2)
+                return "仅从远端拉取 Git 对象到 .repo，不更新工作区文件和本地改动。"
+            return "单线程稳健同步，默认跳过 repo 自更新、验签与无关标签，降低失败率。"
+        }
+
+        readonly property var scopeOptions: {
+            const currentLabel = hasActiveRepo
+                ? ("当前仓库 (" + (root.workspace.selectedName || root.workspace.selectedPath) + ")")
+                : "当前仓库（未选择）"
+            const checkedLabel = "已勾选 (" + checkedCount + ")"
+            const allLabel = syncMethod === 1
+                ? "整个项目 (Manifest)"
+                : "全部仓库 (" + totalCount + ")"
+            return [currentLabel, checkedLabel, allLabel]
+        }
+
         readonly property bool canSync: {
             if (!root.workspace || root.workspace.busy) return false
             if (syncMethod === 1 && !repoAvailable) return false
@@ -58,12 +157,70 @@ Item {
             return false
         }
 
+        function loadRepoSyncOptions() {
+            if (!root.workspace || typeof root.workspace.defaultRepoSyncOptions !== "function")
+                return
+            const opts = root.workspace.defaultRepoSyncOptions()
+            skipSelfUpdate = opts.skipSelfUpdate !== undefined ? !!opts.skipSelfUpdate : true
+            noRepoVerify = opts.noRepoVerify !== undefined ? !!opts.noRepoVerify : true
+            noManifestUpdate = opts.noManifestUpdate !== undefined ? !!opts.noManifestUpdate : true
+            currentBranch = opts.currentBranch !== undefined ? !!opts.currentBranch : true
+            noTags = opts.noTags !== undefined ? !!opts.noTags : true
+            noCloneBundle = opts.noCloneBundle !== undefined ? !!opts.noCloneBundle : true
+            failFast = opts.failFast !== undefined ? !!opts.failFast : false
+            forceSync = false // Always reset destructive option when opening dialog.
+            syncJobs = opts.jobs ? Math.max(1, Math.min(16, opts.jobs)) : 1
+            repoSyncMode = opts.mode !== undefined ? opts.mode : 0
+            if (repoSyncMode === 2) repoPreset = 2
+            else if (syncJobs === 4 && repoSyncMode === 0) repoPreset = 1
+            else repoPreset = 0
+        }
+
+        function applyRepoPreset(preset) {
+            repoPreset = preset
+            const base = presetDefaults(preset)
+            skipSelfUpdate = base.skipSelfUpdate
+            noRepoVerify = base.noRepoVerify
+            noManifestUpdate = base.noManifestUpdate
+            currentBranch = base.currentBranch
+            noTags = base.noTags
+            noCloneBundle = base.noCloneBundle
+            failFast = base.failFast
+            forceSync = false
+            syncJobs = base.jobs
+            repoSyncMode = base.mode
+        }
+
+        function findButton(which) {
+            if (footerButtonBox) {
+                const btn = footerButtonBox.standardButton(which)
+                if (btn) return btn
+            }
+            return syncDialog.standardButton(which)
+        }
+
         function updateOkButton() {
-            const okBtn = syncDialog.standardButton(Dialog.Ok)
-            if (okBtn) okBtn.enabled = canSync
+            const okBtn = findButton(Dialog.Ok)
+            if (okBtn) {
+                okBtn.enabled = canSync
+                okBtn.text = syncMethod === 1 ? "开始 Repo 同步" : "开始 Git 拉取"
+            }
+            const cancelBtn = findButton(Dialog.Cancel)
+            if (cancelBtn) cancelBtn.text = "取消"
+        }
+
+        function ensureValidScope() {
+            if (syncScope === 0 && !hasActiveRepo)
+                syncScope = checkedCount > 0 ? 1 : 2
+            else if (syncScope === 1 && checkedCount <= 0)
+                syncScope = hasActiveRepo ? 0 : 2
         }
 
         onOpened: {
+            loadRepoSyncOptions()
+            commandExpanded = false
+            if (syncStack.depth > 1)
+                syncStack.pop(null)
             if (initializedOnly) {
                 syncScope = 2
             } else if (checkedCount > 0) {
@@ -78,158 +235,653 @@ Item {
         }
 
         onSyncScopeChanged: updateOkButton()
-        onSyncMethodChanged: updateOkButton()
+        onSyncMethodChanged: {
+            ensureValidScope()
+            updateOkButton()
+        }
         onCanSyncChanged: updateOkButton()
 
         onAccepted: {
             if (canSync) {
                 if (syncMethod === 1)
-                    root.workspace.syncRepoSelection(syncScope)
+                    root.workspace.syncRepoSelection(syncScope, repoSyncOptions)
                 else
                     root.workspace.syncSelection(syncScope)
             }
         }
 
-        contentItem: ScrollView {
-            id: syncScroll
-            implicitHeight: syncForm.implicitHeight
-            contentWidth: availableWidth - 14
-            clip: true
-            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        footer: Rectangle {
+            color: Theme.surfaceGrouped
+            radius: Theme.radiusXLarge
+            implicitHeight: footerCol.implicitHeight
+
+            Rectangle {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: Theme.radiusXLarge
+                color: Theme.surfaceGrouped
+            }
+            Rectangle {
+                anchors.top: parent.top
+                anchors.left: parent.left
+                anchors.right: parent.right
+                height: 1
+                color: Theme.separatorSoft
+            }
+
             ColumnLayout {
-                id: syncForm
-                width: syncScroll.contentWidth
-                spacing: 12
+                id: footerCol
+                anchors.fill: parent
+                spacing: 0
 
-                Text {
-                    text: syncDialog.syncMethod === 1
-                        ? "按当前本地 Manifest 同步代码，不需要 Git 上游分支。"
-                        : root.workspace && root.workspace.pullRebase
-                            ? "拉取所选仓库的 Git 上游分支，并把本地未合入的提交变基到最新代码之后（保留 Change-Id）。"
-                            : "通过快进（fast-forward）拉取所选仓库的 Git 上游分支。"
+                Rectangle {
+                    visible: syncDialog.commandExpanded
                     Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: Theme.text
-                    font.pixelSize: Theme.fontSecondary
-                    font.weight: Font.Medium
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    Layout.topMargin: 10
+                    implicitHeight: Math.max(44, cmdRow.implicitHeight + 16)
+                    radius: Theme.radiusMedium
+                    color: Theme.surface
+
+                    RowLayout {
+                        id: cmdRow
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        spacing: 8
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: syncDialog.previewCommand
+                            color: syncDialog.canSync ? Theme.text : Theme.redText
+                            font.family: Theme.monoFontFamily
+                            font.pixelSize: Theme.fontCaption
+                            wrapMode: Text.WrapAnywhere
+                            verticalAlignment: Text.AlignVCenter
+                        }
+
+                        PrimaryButton {
+                            text: "复制"
+                            kind: "plain"
+                            compact: true
+                            iconName: "copy"
+                            enabled: syncDialog.previewCommand.length > 0
+                            onClicked: {
+                                if (root.workspace && typeof root.workspace.copyToClipboard === "function")
+                                    root.workspace.copyToClipboard(syncDialog.previewCommand)
+                            }
+                        }
+                    }
                 }
 
                 RowLayout {
-                    spacing: 14
-                    AppRadioButton {
-                        text: "Git 拉取上游"
-                        checked: syncDialog.syncMethod === 0
-                        onClicked: syncDialog.syncMethod = 0
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 14
+                    Layout.rightMargin: 16
+                    Layout.topMargin: 10
+                    Layout.bottomMargin: 12
+                    spacing: 8
+
+                    Rectangle {
+                        implicitWidth: cmdToggleRow.implicitWidth + 16
+                        implicitHeight: 28
+                        radius: Theme.radiusSmall
+                        color: syncDialog.commandExpanded ? Theme.accentSoft : (cmdToggleMouse.containsMouse ? Theme.hoverFill : "transparent")
+                        RowLayout {
+                            id: cmdToggleRow
+                            anchors.centerIn: parent
+                            spacing: 5
+                            Icon {
+                                name: "terminal"
+                                size: 13
+                                color: syncDialog.commandExpanded ? Theme.accent : Theme.secondaryText
+                            }
+                            Text {
+                                text: "命令"
+                                font.pixelSize: Theme.fontSecondary
+                                font.weight: syncDialog.commandExpanded ? Font.Medium : Font.Normal
+                                color: syncDialog.commandExpanded ? Theme.accent : Theme.secondaryText
+                            }
+                        }
+                        MouseArea {
+                            id: cmdToggleMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: syncDialog.commandExpanded = !syncDialog.commandExpanded
+                        }
                     }
-                    AppRadioButton {
-                        text: "Repo 按清单同步"
-                        checked: syncDialog.syncMethod === 1
-                        enabled: syncDialog.repoAvailable
-                        onClicked: syncDialog.syncMethod = 1
+
+                    Item { Layout.fillWidth: true }
+
+                    DialogButtonBox {
+                        id: syncButtonBox
+                        standardButtons: syncDialog.standardButtons
+                        alignment: Qt.AlignRight
+                        buttonLayout: DialogButtonBox.MacLayout
+                        spacing: 8
+                        padding: 0
+                        background: Item { }
+                        onAccepted: syncDialog.accept()
+                        onRejected: syncDialog.reject()
+                        Component.onCompleted: {
+                            syncDialog.footerButtonBox = syncButtonBox
+                            syncDialog.updateOkButton()
+                        }
+                        delegate: PrimaryButton {
+                            kind: DialogButtonBox.buttonRole === DialogButtonBox.AcceptRole
+                                  || DialogButtonBox.buttonRole === DialogButtonBox.YesRole
+                                ? "filled" : "gray"
+                        }
                     }
                 }
+            }
+        }
 
+        contentItem: Item {
+            implicitWidth: 460
+            implicitHeight: syncDialog.syncMethod === 1 && syncStack.depth > 1 ? 430 : 286
+
+            StackView {
+                id: syncStack
+                anchors.fill: parent
+                clip: true
+                initialItem: mainPage
+
+                pushEnter: Transition {
+                    PropertyAnimation { property: "x"; from: syncStack.width; to: 0; duration: Theme.animationNormal; easing.type: Easing.OutCubic }
+                }
+                pushExit: Transition {
+                    PropertyAnimation { property: "x"; from: 0; to: -syncStack.width * 0.28; duration: Theme.animationNormal; easing.type: Easing.OutCubic }
+                    PropertyAnimation { property: "opacity"; from: 1; to: 0.7; duration: Theme.animationNormal }
+                }
+                popEnter: Transition {
+                    PropertyAnimation { property: "x"; from: -syncStack.width * 0.28; to: 0; duration: Theme.animationNormal; easing.type: Easing.OutCubic }
+                    PropertyAnimation { property: "opacity"; from: 0.7; to: 1; duration: Theme.animationNormal }
+                }
+                popExit: Transition {
+                    PropertyAnimation { property: "x"; from: 0; to: syncStack.width; duration: Theme.animationNormal; easing.type: Easing.OutCubic }
+                }
+            }
+        }
+
+        Component {
+            id: mainPage
+            ColumnLayout {
+                spacing: 0
+
+                // Header bar
                 RowLayout {
-                    visible: syncDialog.syncMethod === 0
-                    spacing: 14
-                    AppRadioButton {
-                        text: "仅快进"
-                        checked: root.workspace && !root.workspace.pullRebase
-                        onClicked: root.workspace.pullRebase = false
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 18
+                    Layout.rightMargin: 12
+                    Layout.topMargin: 14
+                    Layout.bottomMargin: 10
+                    Text {
+                        text: "拉取代码"
+                        color: Theme.text
+                        font.pixelSize: Theme.fontHeading
+                        font.weight: Font.DemiBold
+                        Layout.fillWidth: true
                     }
-                    AppRadioButton {
-                        text: "变基（Rebase，Gerrit 推荐）"
-                        checked: root.workspace && root.workspace.pullRebase
-                        onClicked: root.workspace.pullRebase = true
+                    IconButton {
+                        iconName: "x"
+                        toolTip: "关闭"
+                        onClicked: syncDialog.reject()
                     }
                 }
 
-                Text {
-                    visible: syncDialog.syncMethod === 0 && root.workspace && root.workspace.pullRebase
-                    text: "需要干净的工作区；如发生冲突，变基会暂停，可在改动列表解决后继续或终止。"
+                // Full-width segmented switcher
+                Rectangle {
                     Layout.fillWidth: true
-                    wrapMode: Text.Wrap
-                    color: Theme.secondaryText
-                    font.pixelSize: Theme.fontSecondary
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+                    Layout.bottomMargin: 16
+                    implicitHeight: 32
+                    radius: 8
+                    color: Theme.fillTertiary
+
+                    Rectangle {
+                        id: modeThumb
+                        width: (parent.width - 4) / 2
+                        height: parent.height - 4
+                        y: 2
+                        x: syncDialog.syncMethod === 0 ? 2 : 2 + width
+                        radius: 6
+                        color: Theme.surface
+                        border.width: 0.5
+                        border.color: "#0F000000"
+                        Behavior on x { NumberAnimation { duration: Theme.animationNormal; easing.type: Easing.OutCubic } }
+                    }
+
+                    Row {
+                        anchors.fill: parent
+                        anchors.margins: 2
+                        Repeater {
+                            model: ["Git 拉取上游", "Repo 按清单同步"]
+                            delegate: Item {
+                                required property int index
+                                required property string modelData
+                                readonly property bool itemEnabled: index === 0 || syncDialog.repoAvailable
+                                width: parent.width / 2
+                                height: parent.height
+                                opacity: itemEnabled ? 1 : 0.45
+                                Text {
+                                    anchors.centerIn: parent
+                                    text: parent.modelData
+                                    color: syncDialog.syncMethod === index ? Theme.text : Theme.secondaryText
+                                    font.pixelSize: Theme.fontSecondary
+                                    font.weight: syncDialog.syncMethod === index ? Font.DemiBold : Font.Medium
+                                }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    enabled: parent.itemEnabled
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: syncDialog.syncMethod = index
+                                }
+                            }
+                        }
+                    }
                 }
 
+                // Single Inset Grouped card with 3 rows
+                InsetGroup {
+                    Layout.leftMargin: 16
+                    Layout.rightMargin: 16
+
+                    InsetRow {
+                        title: "同步范围"
+                        titlePixelSize: Theme.fontBody
+                        rowHeight: 46
+                        AppComboBox {
+                            id: scopePicker
+                            Layout.preferredWidth: 230
+                            implicitHeight: 28
+                            model: syncDialog.scopeOptions
+                            currentIndex: syncDialog.syncScope
+                            background: Rectangle {
+                                radius: 6
+                                color: scopePicker.hovered || scopePicker.popup.visible ? Theme.hoverFill : "transparent"
+                            }
+                            contentItem: Text {
+                                text: scopePicker.displayText
+                                font.pixelSize: Theme.fontSecondary
+                                color: Theme.secondaryText
+                                horizontalAlignment: Text.AlignRight
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideMiddle
+                            }
+                            onActivated: index => syncDialog.syncScope = index
+                        }
+                    }
+
+                    InsetSeparator {}
+
+                    InsetRow {
+                        title: "同步策略"
+                        titlePixelSize: Theme.fontBody
+                        rowHeight: 46
+                        AppComboBox {
+                            id: strategyPicker
+                            Layout.preferredWidth: 230
+                            implicitHeight: 28
+                            model: syncDialog.syncMethod === 1
+                                ? ["稳健同步 · 推荐", "并发同步 (-j4)", "仅拉取不检出"]
+                                : ["仅快进 (ff-only)", "变基 · Gerrit 推荐"]
+                            currentIndex: syncDialog.syncMethod === 1
+                                ? syncDialog.repoPreset
+                                : (root.workspace && root.workspace.pullRebase ? 1 : 0)
+                            background: Rectangle {
+                                radius: 6
+                                color: strategyPicker.hovered || strategyPicker.popup.visible ? Theme.hoverFill : "transparent"
+                            }
+                            contentItem: Text {
+                                text: strategyPicker.displayText
+                                font.pixelSize: Theme.fontSecondary
+                                color: Theme.secondaryText
+                                horizontalAlignment: Text.AlignRight
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                            }
+                            onActivated: index => {
+                                if (syncDialog.syncMethod === 1) {
+                                    syncDialog.applyRepoPreset(index)
+                                } else if (root.workspace) {
+                                    root.workspace.pullRebase = (index === 1)
+                                }
+                            }
+                        }
+                    }
+
+                    InsetSeparator {}
+
+                    InsetRow {
+                        title: syncDialog.syncMethod === 1 ? "高级参数" : "拉取选项"
+                        titlePixelSize: Theme.fontBody
+                        rowHeight: 46
+                        clickable: true
+                        showChevron: true
+                        onClicked: syncStack.push(optionsPage)
+
+                        Text {
+                            visible: syncDialog.syncMethod === 1 && syncDialog.modifiedCount === 0 && !syncDialog.forceSync
+                            text: "默认配置"
+                            color: Theme.tertiaryText
+                            font.pixelSize: Theme.fontSecondary
+                        }
+                        Rectangle {
+                            visible: syncDialog.syncMethod === 1 && syncDialog.modifiedCount > 0 && !syncDialog.forceSync
+                            implicitWidth: modLabel.implicitWidth + 14
+                            implicitHeight: 20
+                            radius: 10
+                            color: Theme.accentSoft
+                            Text {
+                                id: modLabel
+                                anchors.centerIn: parent
+                                text: "已修改 " + syncDialog.modifiedCount + " 项"
+                                color: Theme.accent
+                                font.pixelSize: Theme.fontCaption
+                                font.weight: Font.Medium
+                            }
+                        }
+                        Rectangle {
+                            visible: syncDialog.syncMethod === 1 && syncDialog.forceSync
+                            implicitWidth: forceLabel.implicitWidth + 14
+                            implicitHeight: 20
+                            radius: 10
+                            color: Theme.redSoft
+                            Text {
+                                id: forceLabel
+                                anchors.centerIn: parent
+                                text: "已开启强制同步"
+                                color: Theme.redText
+                                font.pixelSize: Theme.fontCaption
+                                font.weight: Font.Medium
+                            }
+                        }
+                        Text {
+                            visible: syncDialog.syncMethod === 0
+                            text: root.workspace && root.workspace.pullRebase ? "变基 · 上游设置" : "快进 · 上游设置"
+                            color: Theme.tertiaryText
+                            font.pixelSize: Theme.fontSecondary
+                        }
+                    }
+                }
+
+                // Single-line caption directly under the card
                 Text {
-                    visible: syncDialog.syncMethod === 1
-                    text: syncDialog.syncScope === 2
-                        ? "将同步整个项目，可能下载大量代码。使用本地 Manifest，不更新清单检出、不强制覆盖改动；失败保留现场。确认范围后再执行。"
-                        : "仅同步所选业务仓库；使用本地 Manifest，不更新清单检出、不强制覆盖改动。Manifest 仓库本身请使用 Git 拉取。"
                     Layout.fillWidth: true
+                    Layout.leftMargin: 24
+                    Layout.rightMargin: 24
+                    Layout.topMargin: 8
+                    text: syncDialog.strategySummary
+                    color: Theme.tertiaryText
+                    font.pixelSize: Theme.fontCaption
                     wrapMode: Text.Wrap
-                    color: Theme.secondaryText
-                    font.pixelSize: Theme.fontSecondary
                 }
 
                 Text {
                     visible: root.workspace && root.workspace.busy
-                    text: "⚠️ 当前正在执行任务（" + ((root.workspace && root.workspace.activeTask) ? root.workspace.activeTask : "处理中") + "），请等待完成后再执行拉取。"
-                    color: Theme.orange
-                    font.pixelSize: Theme.fontSecondary
                     Layout.fillWidth: true
+                    Layout.leftMargin: 24
+                    Layout.rightMargin: 24
+                    Layout.topMargin: 6
+                    text: "当前正在执行任务（" + ((root.workspace && root.workspace.activeTask) ? root.workspace.activeTask : "处理中") + "），请等待完成后再拉取。"
+                    color: Theme.orangeText
+                    font.pixelSize: Theme.fontCaption
                     wrapMode: Text.Wrap
                 }
 
+                Item { Layout.fillHeight: true }
+            }
+        }
+
+        Component {
+            id: optionsPage
+            ColumnLayout {
+                spacing: 0
+
+                // Navigation bar
                 RowLayout {
-                    spacing: 14
-                    AppRadioButton {
-                        id: scopeCurrentRadio
-                        text: "当前仓库" + (syncDialog.hasActiveRepo ? (" (" + root.workspace.selectedName + ")") : "")
-                        checked: syncDialog.syncScope === 0
-                        enabled: syncDialog.hasActiveRepo
-                        onClicked: syncDialog.syncScope = 0
-                    }
-                    AppRadioButton {
-                        id: scopeCheckedRadio
-                        text: "已勾选 (" + syncDialog.checkedCount + ")"
-                        checked: syncDialog.syncScope === 1
-                        enabled: syncDialog.checkedCount > 0
-                        onClicked: syncDialog.syncScope = 1
-                    }
-                    AppRadioButton {
-                        id: scopeAllRadio
-                        text: syncDialog.syncMethod === 1 ? "整个项目" : "全部仓库 (" + syncDialog.totalCount + ")"
-                        checked: syncDialog.syncScope === 2
-                        enabled: syncDialog.syncMethod === 1 ? syncDialog.repoAvailable : syncDialog.totalCount > 0
-                        onClicked: syncDialog.syncScope = 2
-                    }
-                }
-
-                Text {
-                    text: "预览执行命令："
-                    color: Theme.secondaryText
-                    font.pixelSize: Theme.fontSecondary
-                }
-
-                Rectangle {
                     Layout.fillWidth: true
-                    Layout.preferredHeight: 56
-                    color: Theme.surfaceGrouped
-                    radius: Theme.radiusMedium
-                    border.color: Theme.separatorSoft
+                    Layout.leftMargin: 10
+                    Layout.rightMargin: 14
+                    Layout.topMargin: 12
+                    Layout.bottomMargin: 8
+
+                    Rectangle {
+                        implicitWidth: backRow.implicitWidth + 10
+                        implicitHeight: 28
+                        radius: 6
+                        color: backMouse.containsMouse ? Theme.hoverFill : "transparent"
+                        RowLayout {
+                            id: backRow
+                            anchors.centerIn: parent
+                            spacing: 2
+                            Icon { name: "chevron-left"; size: 16; color: Theme.accent }
+                            Text { text: "返回"; color: Theme.accent; font.pixelSize: Theme.fontSecondary; font.weight: Font.Medium }
+                        }
+                        MouseArea {
+                            id: backMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: syncStack.pop()
+                        }
+                    }
+
                     Text {
-                        anchors.fill: parent
-                        anchors.margins: 10
-                        text: syncDialog.previewCommand
-                        color: syncDialog.canSync ? Theme.text : Theme.red
-                        font.family: Theme.monoFontFamily
-                        font.pixelSize: Theme.fontSecondary
-                        verticalAlignment: Text.AlignVCenter
-                        wrapMode: Text.WrapAnywhere
+                        Layout.fillWidth: true
+                        text: syncDialog.syncMethod === 1 ? "高级参数" : "拉取选项"
+                        horizontalAlignment: Text.AlignHCenter
+                        color: Theme.text
+                        font.pixelSize: Theme.fontBody
+                        font.weight: Font.DemiBold
+                    }
+
+                    Rectangle {
+                        implicitWidth: 44
+                        implicitHeight: 28
+                        radius: 6
+                        color: resetMouse.containsMouse && resetMouse.enabled ? Theme.hoverFill : "transparent"
+                        Text {
+                            anchors.centerIn: parent
+                            text: "重置"
+                            color: syncDialog.syncMethod === 1
+                                ? (syncDialog.modifiedCount > 0 ? Theme.accent : Theme.quaternaryText)
+                                : Theme.quaternaryText
+                            font.pixelSize: Theme.fontSecondary
+                        }
+                        MouseArea {
+                            id: resetMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            enabled: syncDialog.syncMethod === 1 && syncDialog.modifiedCount > 0
+                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                            onClicked: syncDialog.applyRepoPreset(syncDialog.repoPreset)
+                        }
                     }
                 }
 
-                PrimaryButton {
-                    text: "设置当前仓库拉取上游"
-                    kind: "gray"
-                    visible: syncDialog.syncMethod === 0
-                    enabled: root.workspace && syncDialog.hasActiveRepo && !root.workspace.busy
-                    onClicked: {
-                        syncDialog.close()
-                        upstreamDialog.open()
+                ScrollView {
+                    id: optScroll
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    clip: true
+                    contentWidth: availableWidth
+                    ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                    ScrollBar.vertical: RightScrollBar { }
+
+                    ColumnLayout {
+                        width: optScroll.availableWidth
+                        spacing: 0
+
+                        // Repo mode grouped sections
+                        ColumnLayout {
+                            visible: syncDialog.syncMethod === 1
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+                            Layout.topMargin: 4
+                            Layout.bottomMargin: 14
+                            spacing: 14
+
+                            InsetGroup {
+                                title: "执行与并发"
+                                InsetRow {
+                                    title: "并发线程"
+                                    SegmentedControl {
+                                        compact: true
+                                        segmentPadding: 9
+                                        model: ["-j1", "-j2", "-j4", "-j8"]
+                                        currentIndex: syncDialog.syncJobs === 1 ? 0 : (syncDialog.syncJobs === 2 ? 1 : (syncDialog.syncJobs === 4 ? 2 : 3))
+                                        onActivated: index => syncDialog.syncJobs = [1, 2, 4, 8][index]
+                                    }
+                                }
+                                InsetSeparator {}
+                                InsetRow {
+                                    title: "同步模式"
+                                    AppComboBox {
+                                        id: modePicker
+                                        Layout.preferredWidth: 168
+                                        implicitHeight: 28
+                                        model: ["正常同步", "Detach 分离头", "仅拉取网络 (-n)", "仅本地检出 (-l)"]
+                                        currentIndex: syncDialog.repoSyncMode
+                                        background: Rectangle {
+                                            radius: 6
+                                            color: modePicker.hovered || modePicker.popup.visible ? Theme.hoverFill : "transparent"
+                                        }
+                                        contentItem: Text {
+                                            text: modePicker.displayText
+                                            font.pixelSize: Theme.fontSecondary
+                                            color: Theme.secondaryText
+                                            horizontalAlignment: Text.AlignRight
+                                            verticalAlignment: Text.AlignVCenter
+                                            elide: Text.ElideRight
+                                        }
+                                        onActivated: index => syncDialog.repoSyncMode = index
+                                    }
+                                }
+                            }
+
+                            InsetGroup {
+                                title: "保护与跳过"
+                                InsetRow {
+                                    title: "跳过工具更新与校验"
+                                    subtitle: "REPO_SKIP_SELF_UPDATE=1 --no-repo-verify"
+                                    monoSubtitle: true
+                                    IosToggle {
+                                        checked: syncDialog.skipUpdateAndVerify
+                                        onToggled: value => {
+                                            syncDialog.skipSelfUpdate = value
+                                            syncDialog.noRepoVerify = value
+                                        }
+                                    }
+                                }
+                                InsetSeparator {}
+                                InsetRow {
+                                    title: "跳过清单更新"
+                                    subtitle: "--no-manifest-update"
+                                    monoSubtitle: true
+                                    IosToggle {
+                                        checked: syncDialog.noManifestUpdate
+                                        onToggled: value => syncDialog.noManifestUpdate = value
+                                    }
+                                }
+                                InsetSeparator {}
+                                InsetRow {
+                                    title: "仅拉取当前分支"
+                                    subtitle: "-c"
+                                    monoSubtitle: true
+                                    IosToggle {
+                                        checked: syncDialog.currentBranch
+                                        onToggled: value => syncDialog.currentBranch = value
+                                    }
+                                }
+                                InsetSeparator {}
+                                InsetRow {
+                                    title: "跳过 Tags 与 Bundle"
+                                    subtitle: "--no-tags --no-clone-bundle"
+                                    monoSubtitle: true
+                                    IosToggle {
+                                        checked: syncDialog.skipTagsAndBundle
+                                        onToggled: value => {
+                                            syncDialog.noTags = value
+                                            syncDialog.noCloneBundle = value
+                                        }
+                                    }
+                                }
+                                InsetSeparator {}
+                                InsetRow {
+                                    title: "遇错即停"
+                                    subtitle: "--fail-fast"
+                                    monoSubtitle: true
+                                    IosToggle {
+                                        checked: syncDialog.failFast
+                                        onToggled: value => syncDialog.failFast = value
+                                    }
+                                }
+                            }
+
+                            InsetGroup {
+                                title: "危险操作"
+                                InsetRow {
+                                    title: "强制同步"
+                                    titleColor: Theme.redText
+                                    titleWeight: Font.Medium
+                                    subtitle: "--force-sync，可能覆盖本地改动"
+                                    monoSubtitle: true
+                                    rowHeight: 54
+                                    IosToggle {
+                                        activeColor: Theme.red
+                                        checked: syncDialog.forceSync
+                                        onToggled: value => syncDialog.forceSync = value
+                                    }
+                                }
+                            }
+                        }
+
+                        // Git mode grouped sections
+                        ColumnLayout {
+                            visible: syncDialog.syncMethod === 0
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 16
+                            Layout.rightMargin: 16
+                            Layout.topMargin: 4
+                            Layout.bottomMargin: 14
+                            spacing: 14
+
+                            InsetGroup {
+                                title: "合并策略"
+                                InsetRow {
+                                    title: "变基拉取（Gerrit 推荐）"
+                                    subtitle: "--rebase · 保留 Change-Id"
+                                    monoSubtitle: true
+                                    IosToggle {
+                                        checked: root.workspace && root.workspace.pullRebase
+                                        onToggled: value => {
+                                            if (root.workspace) root.workspace.pullRebase = value
+                                        }
+                                    }
+                                }
+                            }
+
+                            InsetGroup {
+                                title: "上游配置"
+                                InsetRow {
+                                    title: "设置当前仓库拉取上游"
+                                    subtitle: syncDialog.hasActiveRepo ? (root.workspace.selectedName + " · " + root.workspace.selectedBranch) : "未选择仓库"
+                                    clickable: true
+                                    showChevron: true
+                                    enabled: root.workspace && syncDialog.hasActiveRepo && !root.workspace.busy
+                                    onClicked: {
+                                        syncDialog.close()
+                                        upstreamDialog.open()
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

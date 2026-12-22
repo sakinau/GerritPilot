@@ -5,7 +5,137 @@
 #include <QScopedValueRollback>
 #include <QRegularExpression>
 
+RepoSyncOptions RepoSyncOptions::fromVariantMap(const QVariantMap &map)
+{
+    RepoSyncOptions options;
+    auto readBool = [&map](const QString &key, bool fallback) {
+        return map.contains(key) ? map.value(key).toBool() : fallback;
+    };
+    options.skipSelfUpdate = readBool(QStringLiteral("skipSelfUpdate"), options.skipSelfUpdate);
+    options.noRepoVerify = readBool(QStringLiteral("noRepoVerify"), options.noRepoVerify);
+    options.noManifestUpdate = readBool(QStringLiteral("noManifestUpdate"), options.noManifestUpdate);
+    options.currentBranch = readBool(QStringLiteral("currentBranch"), options.currentBranch);
+    options.noTags = readBool(QStringLiteral("noTags"), options.noTags);
+    options.noCloneBundle = readBool(QStringLiteral("noCloneBundle"), options.noCloneBundle);
+    options.failFast = readBool(QStringLiteral("failFast"), options.failFast);
+    options.forceSync = readBool(QStringLiteral("forceSync"), false);
+    if (map.contains(QStringLiteral("jobs")))
+        options.jobs = qBound(1, map.value(QStringLiteral("jobs")).toInt(), 16);
+    if (map.contains(QStringLiteral("mode"))) {
+        const int rawMode = map.value(QStringLiteral("mode")).toInt();
+        if (rawMode >= Normal && rawMode <= LocalOnly)
+            options.mode = static_cast<Mode>(rawMode);
+    }
+    return options;
+}
+
+QVariantMap RepoSyncOptions::toVariantMap(bool includeTransient) const
+{
+    QVariantMap map{
+        {QStringLiteral("skipSelfUpdate"), skipSelfUpdate},
+        {QStringLiteral("noRepoVerify"), noRepoVerify},
+        {QStringLiteral("noManifestUpdate"), noManifestUpdate},
+        {QStringLiteral("currentBranch"), currentBranch},
+        {QStringLiteral("noTags"), noTags},
+        {QStringLiteral("noCloneBundle"), noCloneBundle},
+        {QStringLiteral("failFast"), failFast},
+        {QStringLiteral("jobs"), qBound(1, jobs, 16)},
+        {QStringLiteral("mode"), static_cast<int>(mode)}
+    };
+    if (includeTransient)
+        map.insert(QStringLiteral("forceSync"), forceSync);
+    return map;
+}
+
+QStringList SynchronizationWorkflow::repoSyncArguments(const RepoSyncOptions &options, const QStringList &paths)
+{
+    QStringList args{QStringLiteral("sync")};
+    if (options.noManifestUpdate)
+        args.append(QStringLiteral("--no-manifest-update"));
+    if (options.noRepoVerify)
+        args.append(QStringLiteral("--no-repo-verify"));
+    if (options.currentBranch)
+        args.append(QStringLiteral("-c"));
+    if (options.noTags)
+        args.append(QStringLiteral("--no-tags"));
+    if (options.noCloneBundle)
+        args.append(QStringLiteral("--no-clone-bundle"));
+    if (options.mode == RepoSyncOptions::Detach)
+        args.append(QStringLiteral("-d"));
+    else if (options.mode == RepoSyncOptions::NetworkOnly)
+        args.append(QStringLiteral("--network-only"));
+    else if (options.mode == RepoSyncOptions::LocalOnly)
+        args.append(QStringLiteral("-l"));
+    if (options.forceSync)
+        args.append(QStringLiteral("--force-sync"));
+    args.append(QStringLiteral("-j%1").arg(qBound(1, options.jobs, 16)));
+    if (options.failFast)
+        args.append(QStringLiteral("--fail-fast"));
+    if (!paths.isEmpty())
+        args.append(paths);
+    return args;
+}
+
+QMap<QString, QString> SynchronizationWorkflow::repoSyncEnvironment(const RepoSyncOptions &options)
+{
+    QMap<QString, QString> env;
+    if (options.skipSelfUpdate)
+        env.insert(QStringLiteral("REPO_SKIP_SELF_UPDATE"), QStringLiteral("1"));
+    return env;
+}
+
+QString SynchronizationWorkflow::formatRepoSyncPreview(const RepoSyncOptions &options, int scope, const QStringList &paths)
+{
+    QString prefix;
+    const auto env = repoSyncEnvironment(options);
+    for (auto it = env.cbegin(); it != env.cend(); ++it)
+        prefix += it.key() + QLatin1Char('=') + it.value() + QLatin1Char(' ');
+    const QStringList args = repoSyncArguments(options, scope == 2 ? QStringList{} : paths);
+    QString command = prefix + GitService::displayCommand(QStringLiteral("repo"), args);
+    if (scope == 2)
+        command += QObject::tr("（整个项目）");
+    return command;
+}
+
 namespace {
+QString diagnoseRepoSyncError(const QByteArray &stdErr, const QByteArray &stdOut)
+{
+    const QString combined = QString::fromLocal8Bit(stdErr + '\n' + stdOut).toLower();
+    if (combined.contains("gpg") || combined.contains("signature") || combined.contains("post-fetch")
+        || combined.contains("cannot fetch repo") || combined.contains("self update")
+        || combined.contains("repo launcher") || combined.contains("upgrading repo")) {
+        return QObject::tr("Repo 工具自身更新或校验失败。请确认已勾选“跳过 repo 版本更新”和“跳过 repo 校验”，或改用 Git 拉取上游。");
+    }
+    if (combined.contains("clone.bundle")) {
+        return QObject::tr("下载 clone.bundle 失败。请勾选“禁用 clone.bundle”后重试。");
+    }
+    if (combined.contains("refs/tags") || (combined.contains("tag") && combined.contains("would clobber"))) {
+        return QObject::tr("拉取 Tag 失败或发生冲突。请勾选“不拉取 Tags”后重试。");
+    }
+    if (combined.contains("would be overwritten") || combined.contains("local changes")
+        || combined.contains("cannot checkout") || combined.contains("uncommitted changes")) {
+        return QObject::tr("本地存在未提交改动，无法检出最新代码。请先提交/贮藏改动，或将同步模式改为“仅拉取不检出”。");
+    }
+    if (combined.contains("cannot fetch") && (combined.contains("couldn't find remote ref")
+        || combined.contains("no such ref"))) {
+        return QObject::tr("远端缺少 Manifest 指定的分支或引用。可尝试切换“仅拉取当前分支”开关，或检查 Manifest 分支配置。");
+    }
+    if (!GerritService::credentialHint(stdErr).isEmpty()) {
+        return GerritService::credentialHint(stdErr);
+    }
+    if (combined.contains("could not resolve host") || combined.contains("connection timed out")
+        || combined.contains("network is unreachable") || combined.contains("connection refused")) {
+        return QObject::tr("无法连接远端服务器，请检查网络、VPN、代理，或将并发数调回 -j1 后重试。");
+    }
+    if (combined.contains("permission denied") || combined.contains("authentication failed")) {
+        return QObject::tr("远端认证失败，请检查 SSH 密钥/配置或仓库权限；单个仓库无权限时可取消“遇错即停”。");
+    }
+    if (combined.contains("exiting sync due to") || combined.contains("force-sync")) {
+        return QObject::tr("Repo 同步中断。可尝试取消“遇错即停”查看其余仓库情况，或在确认 .git 目录冲突时谨慎使用 --force-sync。");
+    }
+    return QString();
+}
+
 QStringList dailyPullArguments(const QString &remote, const QString &remoteRef, bool rebase)
 {
     // Gerrit chains keep their Change-Id trailers through a rebase; a merge commit would not be reviewable.
@@ -67,6 +197,11 @@ void SynchronizationWorkflow::syncSelection(const QStringList &paths, bool rebas
 
 void SynchronizationWorkflow::syncRepoSelection(int scope, const QStringList &paths, quint64 operationId)
 {
+    syncRepoSelection(scope, paths, RepoSyncOptions{}, operationId);
+}
+
+void SynchronizationWorkflow::syncRepoSelection(int scope, const QStringList &paths, const RepoSyncOptions &options, quint64 operationId)
+{
     if (m_repositories.busy()) {
         fail(tr("无法同步"), tr("当前已有操作正在执行，请等待完成后再试。"));
         return;
@@ -83,10 +218,10 @@ void SynchronizationWorkflow::syncRepoSelection(int scope, const QStringList &pa
     const QScopedValueRollback<quint64> operation(m_operation, operationId);
     GitCommand command;
     command.program = QStringLiteral("repo");
-    command.arguments = {QStringLiteral("sync"), QStringLiteral("--no-manifest-update"),
-                         QStringLiteral("-j1"), QStringLiteral("--fail-fast")};
+    command.environment = repoSyncEnvironment(options);
 
     if (scope == 2) {
+        command.arguments = repoSyncArguments(options);
         command.title = tr("按 Manifest 全量同步全部仓库");
         command.affectedRepositories = paths;
     } else {
@@ -104,7 +239,7 @@ void SynchronizationWorkflow::syncRepoSelection(int scope, const QStringList &pa
                 return;
             }
         }
-        command.arguments.append(paths);
+        command.arguments = repoSyncArguments(options, paths);
         command.title = tr("按 Manifest 同步 %1 个仓库").arg(paths.size());
         command.affectedRepositories = paths;
     }
@@ -175,7 +310,11 @@ bool SynchronizationWorkflow::handleResult(const GitCommandResult &result)
             message = tr("远端不存在分支 %1/%2，请重新选择。").arg(completed.target.remote, completed.target.branch);
         else if (completed.kind == GitCommandKind::UpstreamConfigRemote || completed.kind == GitCommandKind::UpstreamConfigMerge)
             message = tr("写入本地上游配置失败，配置可能只完成了一部分。请检查当前分支设置。\n") + message;
-        else if (completed.kind == GitCommandKind::PullExecution) {
+        else if (completed.kind == GitCommandKind::RepoSync) {
+            const QString hint = diagnoseRepoSyncError(result.standardError, result.standardOutput);
+            if (!hint.isEmpty())
+                message = hint;
+        } else if (completed.kind == GitCommandKind::PullExecution) {
             if (lower.contains("no tracking information") || lower.contains("set-upstream")) {
                 upstream = true;
                 message = tr("当前分支未设置拉取上游，请在拉取面板选择 Remote 和远端分支。");

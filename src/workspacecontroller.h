@@ -182,7 +182,9 @@ public:
     ProjectManager *projectManager() { return &m_projectManager; }
 
     Q_INVOKABLE void syncSelection(int scope = 0);
-    Q_INVOKABLE void syncRepoSelection(int scope = 0);
+    Q_INVOKABLE void syncRepoSelection(int scope = 0, const QVariantMap &options = {});
+    Q_INVOKABLE QVariantMap defaultRepoSyncOptions() const;
+    Q_INVOKABLE void saveRepoSyncOptions(const QVariantMap &options) const;
     Q_INVOKABLE void stageFiles(const QStringList &paths);
     Q_INVOKABLE void unstageFiles(const QStringList &paths);
     Q_INVOKABLE void discardFiles(const QStringList &paths);
@@ -225,7 +227,7 @@ public:
     Q_INVOKABLE void repairLastCommitChangeId();
     Q_INVOKABLE void stop();
     Q_INVOKABLE QString pushPreview() const;
-    Q_INVOKABLE QString syncPreview(int scope = 0, int method = 0) const;
+    Q_INVOKABLE QString syncPreview(int scope = 0, int method = 0, const QVariantMap &options = {}) const;
     Q_INVOKABLE int checkedRepositoryCount() const;
     Q_INVOKABLE int totalRepositoryCount() const;
 

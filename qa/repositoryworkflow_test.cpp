@@ -295,6 +295,54 @@ int main(int argc, char **argv)
         sync.syncSelection({repositories.entries.first().path}, false, 111);
         sync.handleResult(reply(trace.commands.first()));
         CHECK(trace.commands.size() == 1 && trace.canceled.contains(111));
+
+        // Repo sync defaults skip self-update/verification and preserve safe flags.
+        repositories.repo = true;
+        QDir(repositories.directory.path()).mkpath(QStringLiteral(".repo"));
+        QFile manifest(QDir(repositories.directory.path()).filePath(QStringLiteral(".repo/manifest.xml")));
+        CHECK(manifest.open(QIODevice::WriteOnly));
+        manifest.write("<manifest/>");
+        manifest.close();
+        trace.commands.clear();
+        trace.errors.clear();
+        RepoSyncOptions defaultOpts;
+        sync.syncRepoSelection(2, {}, defaultOpts, 112);
+        CHECK(trace.commands.size() == 1);
+        const auto repoCmd = trace.commands.first();
+        CHECK(repoCmd.kind == GitCommandKind::RepoSync);
+        CHECK(repoCmd.environment.value(QStringLiteral("REPO_SKIP_SELF_UPDATE")) == QStringLiteral("1"));
+        CHECK(repoCmd.arguments.contains(QStringLiteral("--no-manifest-update")));
+        CHECK(repoCmd.arguments.contains(QStringLiteral("--no-repo-verify")));
+        CHECK(repoCmd.arguments.contains(QStringLiteral("-c")));
+        CHECK(repoCmd.arguments.contains(QStringLiteral("--no-tags")));
+        CHECK(repoCmd.arguments.contains(QStringLiteral("--no-clone-bundle")));
+        CHECK(repoCmd.arguments.contains(QStringLiteral("-j1")));
+        CHECK(!repoCmd.arguments.contains(QStringLiteral("--fail-fast")));
+        CHECK(!repoCmd.arguments.contains(QStringLiteral("--force-sync")));
+        CHECK(defaultOpts.toVariantMap(false).contains(QStringLiteral("skipSelfUpdate")));
+        CHECK(!defaultOpts.toVariantMap(false).contains(QStringLiteral("forceSync")));
+
+        // Custom Repo sync flags and self-update diagnostic hint.
+        trace.commands.clear();
+        RepoSyncOptions customOpts;
+        customOpts.skipSelfUpdate = false;
+        customOpts.jobs = 4;
+        customOpts.failFast = true;
+        customOpts.mode = RepoSyncOptions::NetworkOnly;
+        customOpts.forceSync = true;
+        sync.syncRepoSelection(2, {}, customOpts, 113);
+        CHECK(trace.commands.size() == 1);
+        const auto customCmd = trace.commands.first();
+        CHECK(customCmd.environment.isEmpty());
+        CHECK(customCmd.arguments.contains(QStringLiteral("-j4")));
+        CHECK(customCmd.arguments.contains(QStringLiteral("--fail-fast")));
+        CHECK(customCmd.arguments.contains(QStringLiteral("--network-only")));
+        CHECK(customCmd.arguments.contains(QStringLiteral("--force-sync")));
+        auto failReply = reply(customCmd, {}, false);
+        failReply.standardError = "error: GPG signature verification failed during post-fetch";
+        sync.handleResult(failReply);
+        CHECK(!trace.errors.isEmpty());
+        CHECK(trace.errors.last().message.contains(QStringLiteral("跳过 repo 版本更新")));
     }
     qInfo() << "PASS: seven workflows, repository isolation, operation chaining, stale results, safe discard, stash identity and HTTP Hook cancellation";
     return EXIT_SUCCESS;

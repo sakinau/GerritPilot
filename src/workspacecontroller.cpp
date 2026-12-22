@@ -742,7 +742,7 @@ bool WorkspaceController::isRepoWorkspace() const
             || QFileInfo::exists(repoDir + QStringLiteral("/project.list")));
 }
 
-QString WorkspaceController::syncPreview(int scope, int method) const
+QString WorkspaceController::syncPreview(int scope, int method, const QVariantMap &options) const
 {
     const QStringList paths = actionPaths(scope);
     if (paths.isEmpty() && scope != 2) {
@@ -750,13 +750,10 @@ QString WorkspaceController::syncPreview(int scope, int method) const
         return tr("未选择任何仓库");
     }
     if (method == 1) {
-        if (scope == 2) {
-            return QStringLiteral("repo sync --no-manifest-update -j1 --fail-fast（整个项目）");
-        }
-        QStringList args{QStringLiteral("sync"), QStringLiteral("--no-manifest-update"),
-                         QStringLiteral("-j1"), QStringLiteral("--fail-fast")};
-        args.append(paths);
-        return GitService::displayCommand(QStringLiteral("repo"), args);
+        const RepoSyncOptions syncOptions = options.isEmpty()
+            ? RepoSyncOptions::fromVariantMap(defaultRepoSyncOptions())
+            : RepoSyncOptions::fromVariantMap(options);
+        return SynchronizationWorkflow::formatRepoSyncPreview(syncOptions, scope, paths);
     }
     const QString pullCommand = m_pullRebase ? QStringLiteral("git pull --rebase")
                                              : QStringLiteral("git pull --ff-only");
@@ -778,9 +775,30 @@ void WorkspaceController::syncSelection(int scope)
     m_sync.syncSelection(actionPaths(scope), m_pullRebase, ++m_nextOperationId);
 }
 
-void WorkspaceController::syncRepoSelection(int scope)
+QVariantMap WorkspaceController::defaultRepoSyncOptions() const
 {
-    m_sync.syncRepoSelection(scope, actionPaths(scope), ++m_nextOperationId);
+    QSettings settings;
+    const QVariantMap stored = settings.value(QStringLiteral("repo/syncOptions")).toMap();
+    RepoSyncOptions options = RepoSyncOptions::fromVariantMap(stored);
+    // Never persist destructive --force-sync across sessions.
+    options.forceSync = false;
+    return options.toVariantMap(true);
+}
+
+void WorkspaceController::saveRepoSyncOptions(const QVariantMap &options) const
+{
+    QSettings settings;
+    const RepoSyncOptions normalized = RepoSyncOptions::fromVariantMap(options);
+    settings.setValue(QStringLiteral("repo/syncOptions"), normalized.toVariantMap(false));
+}
+
+void WorkspaceController::syncRepoSelection(int scope, const QVariantMap &options)
+{
+    const RepoSyncOptions syncOptions = options.isEmpty()
+        ? RepoSyncOptions::fromVariantMap(defaultRepoSyncOptions())
+        : RepoSyncOptions::fromVariantMap(options);
+    saveRepoSyncOptions(options.isEmpty() ? defaultRepoSyncOptions() : options);
+    m_sync.syncRepoSelection(scope, actionPaths(scope), syncOptions, ++m_nextOperationId);
 }
 
 void WorkspaceController::stageFiles(const QStringList &paths)

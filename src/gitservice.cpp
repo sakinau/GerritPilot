@@ -152,7 +152,10 @@ void GitService::startNext()
     const QString repoPrefix = !m_current.repositoryPath.isEmpty()
         ? QStringLiteral("[%1] ").arg(m_current.repositoryPath)
         : QString();
-    const QString cmdText = QStringLiteral("› ") + repoPrefix + displayCommand(m_current.program, m_current.arguments);
+    QString envPrefix;
+    for (auto it = m_current.environment.cbegin(); it != m_current.environment.cend(); ++it)
+        envPrefix += it.key() + QLatin1Char('=') + it.value() + QLatin1Char(' ');
+    const QString cmdText = QStringLiteral("› ") + repoPrefix + envPrefix + displayCommand(m_current.program, m_current.arguments);
     emit logMessage(cmdText);
     emit logMessage(tr("工作目录：%1").arg(m_current.workingDirectory));
     emit commandStarted(m_current);
@@ -172,7 +175,8 @@ void GitService::startNext()
     m_runner.start(m_current.program, m_current.arguments, m_current.workingDirectory,
                    timeout, m_current.standardInput, boundedCapture ? 256 * 1024 : 0,
                    (m_current.kind == GitCommandKind::AiStagedDiff
-                    || m_current.kind == GitCommandKind::AiWorkspaceDiff) ? AiDiffCaptureBytes : 0);
+                    || m_current.kind == GitCommandKind::AiWorkspaceDiff) ? AiDiffCaptureBytes : 0,
+                   m_current.environment);
     m_elapsed.start();
     m_waitNotice.start();
     emit activeTaskChanged(m_activeTask);
