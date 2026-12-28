@@ -571,16 +571,17 @@ AppDialog {
                 }
             }
 
-            // Fixed footer bar
-            Rectangle {
+            // Fixed footer bar (transparent so dialog rounded corners and border stay intact)
+            Item {
                 Layout.fillWidth: true
                 implicitHeight: 54
-                color: Theme.surfaceGrouped
 
                 Rectangle {
                     anchors.top: parent.top
                     anchors.left: parent.left
                     anchors.right: parent.right
+                    anchors.leftMargin: 1
+                    anchors.rightMargin: 1
                     height: 1
                     color: Theme.separatorSoft
                 }

@@ -250,22 +250,15 @@ Item {
             }
         }
 
-        footer: Rectangle {
-            color: Theme.surfaceGrouped
-            radius: Theme.radiusXLarge
+        footer: Item {
             implicitHeight: footerCol.implicitHeight
 
             Rectangle {
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
-                height: Theme.radiusXLarge
-                color: Theme.surfaceGrouped
-            }
-            Rectangle {
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.right: parent.right
+                anchors.leftMargin: 1
+                anchors.rightMargin: 1
                 height: 1
                 color: Theme.separatorSoft
             }
@@ -1153,22 +1146,15 @@ Item {
             }
         }
 
-        footer: Rectangle {
-            color: Theme.surfaceGrouped
-            radius: Theme.radiusXLarge
+        footer: Item {
             implicitHeight: pushFooterCol.implicitHeight
 
             Rectangle {
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
-                height: Theme.radiusXLarge
-                color: Theme.surfaceGrouped
-            }
-            Rectangle {
-                anchors.top: parent.top
-                anchors.left: parent.left
-                anchors.right: parent.right
+                anchors.leftMargin: 1
+                anchors.rightMargin: 1
                 height: 1
                 color: Theme.separatorSoft
             }
